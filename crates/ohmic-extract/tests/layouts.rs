@@ -141,8 +141,12 @@ fn labels_tell_opens_and_shorts() {
     let found = try_find("sky130", vec![two("VDD"), transistor()], &joined).unwrap();
     assert!(found.warnings.is_empty() && found.ports.len() == 1);
     assert_eq!(found.devices[0].nets[0], found.devices[0].nets[2]);
-    let shorted = two("out").boxes(LI, &[[185, 150, 685, 250]]);
-    let (_, warnings) = find("sky130", vec![shorted, transistor()]);
+    let shorted = || vec![two("out").boxes(LI, &[[185, 150, 685, 250]]), transistor()];
+    let found = try_find("sky130", shorted(), &Options::default()).unwrap();
+    let further: Vec<_> =
+        found.further.iter().map(|(net, more)| (&*found.nets[*net], more)).collect();
+    assert_eq!(further, [("out", &vec!["vdd".to_owned()])]);
+    let (_, warnings) = find("sky130", shorted());
     assert!(warnings[0].contains("`out` and `vdd` are one net, a short"), "{warnings:?}");
     let lost = two("out").text(MET1_TEXT, [0, 0], "in");
     let (_, warnings) = find("sky130", vec![lost, transistor()]);

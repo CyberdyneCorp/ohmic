@@ -67,8 +67,13 @@ unsafe fn ways(given: *const OhmicLayoutOptions) -> Outcome<Ways> {
     let watch = unsafe { watch(given.progress, given.user, given.stop) }?;
     let options = choices.iter().map(|choice| one_choice(choice)).collect::<Outcome<_>>()?;
     let rules = rules.into_iter().map(PathBuf::from).collect();
-    let process = Process { name, joined, options };
-    Ok(Ways { process, rules, rules_text, dialect, flat: given.flat != 0, watch })
+    // SAFETY: as promised for these two members.
+    let black_boxes = unsafe { texts(given.black_boxes, given.black_box_count, "`black_boxes`") }?;
+    let process = Process { name, joined, options, black_boxes };
+    // SAFETY: as promised for these two members.
+    let libraries = unsafe { texts(given.libraries, given.library_count, "`libraries`") }?;
+    let libraries = libraries.into_iter().map(PathBuf::from).collect();
+    Ok(Ways { process, rules, libraries, rules_text, dialect, flat: given.flat != 0, watch })
 }
 
 /// Reads `mim=1p0`.

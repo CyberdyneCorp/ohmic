@@ -297,6 +297,8 @@ pub struct OhmicExtractionData {
     pub pin_count: usize,
     pub devices: *const *const OhmicExtractedDevice,
     pub device_count: usize,
+    pub not_checked: *const *const c_char,
+    pub not_checked_count: usize,
 }
 
 /// `ohmic_device_class`.
@@ -400,4 +402,6 @@ pub struct OhmicComparisonData {
     pub lonely_in_schematic_count: usize,
     pub compared_once: *const *const OhmicRepeatedCell,
     pub compared_once_count: usize,
+    pub not_checked: *const *const c_char,
+    pub not_checked_count: usize,
 }

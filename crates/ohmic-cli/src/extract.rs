@@ -28,6 +28,10 @@ pub(crate) struct LayoutArgs {
     /// What the layers do not tell, such as `mim=1p0`. Repeat for several options.
     #[arg(long, value_name = "NAME=VALUE", value_parser = choice)]
     pub(crate) option: Vec<(String, String)>,
+    /// Cell whose inside is not read, such as `'sg13g2_IOPad*'`. Its texts are its pins. Repeat for
+    /// several names.
+    #[arg(long, value_name = "NAME")]
+    pub(crate) black_box: Vec<String>,
 }
 
 impl LayoutArgs {
@@ -36,6 +40,7 @@ impl LayoutArgs {
             name: self.process.clone(),
             joined: self.join.clone(),
             options: self.option.clone(),
+            black_boxes: self.black_box.clone(),
         }
     }
 }

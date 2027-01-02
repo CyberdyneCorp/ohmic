@@ -66,6 +66,9 @@ pub struct Process {
     pub joined: Vec<String>,
     /// What the layers do not tell, such as `mim` with `1p0`.
     pub options: Vec<(String, String)>,
+    /// Cells whose inside is not read, by name. `*` stands for any text and `?` for one letter. In a
+    /// comparison they are black boxes in both files, also if the layout is a netlist.
+    pub black_boxes: Vec<String>,
 }
 
 impl Process {
@@ -178,7 +181,7 @@ pub struct Extracted {
 /// What a file holds.
 pub(crate) enum Content {
     /// A layout, with its circuit and the rules for comparing its devices.
-    Layout(Extracted, String),
+    Layout(Box<Extracted>, String),
     /// Something else, which should be a netlist.
     Netlist(Vec<u8>),
 }
@@ -211,7 +214,7 @@ pub(crate) fn content(
     }
     let rules = process.rules(watch)?;
     let found = circuit(layout, &bytes, cell, (process, &rules), watch)?;
-    Ok(Content::Layout(found, rules.for_comparison()))
+    Ok(Content::Layout(Box::new(found), rules.for_comparison()))
 }
 
 fn circuit(
@@ -223,7 +226,11 @@ fn circuit(
 ) -> Result<Extracted, Refusal> {
     let layout = Layout::read(bytes).map_err(|message| input.refused(&message))?;
     watch.step(0.1)?;
-    let options = Options { cell: cell.map(str::to_owned), joined: process.joined.clone() };
+    let options = Options {
+        cell: cell.map(str::to_owned),
+        joined: process.joined.clone(),
+        black_boxes: process.black_boxes.clone(),
+    };
     let found = extract(&layout, rules, &options);
     let problems = match &found {
         Ok(found) => &found.warnings,

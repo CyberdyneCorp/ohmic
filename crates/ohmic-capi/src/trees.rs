@@ -490,6 +490,7 @@ pub(crate) fn extraction(arena: &mut Arena, from: &Extracted) -> OhmicExtraction
             size_count,
         }
     });
+    let (not_checked, not_checked_count) = arena.texts(&found.not_checked());
     OhmicExtractionData {
         cell: arena.text(&found.cell),
         netlist: arena.text(&from.netlist),
@@ -499,6 +500,8 @@ pub(crate) fn extraction(arena: &mut Arena, from: &Extracted) -> OhmicExtraction
         pin_count,
         devices,
         device_count,
+        not_checked,
+        not_checked_count,
     }
 }
 
@@ -550,6 +553,7 @@ pub(crate) fn comparison(
     let (compared_once, compared_once_count) = arena.records(&from.once, |arena, cell| {
         OhmicRepeatedCell { name: arena.text(&cell.name), calls: cell.calls }
     });
+    let (not_checked, not_checked_count) = arena.texts(&report.not_checked);
     let warnings = messages.iter().filter(|found| found.severity == Severity::Warning);
     let extraction = from.extracted.as_ref().map_or(std::ptr::null(), |found| {
         let found = self::extraction(arena, found);
@@ -581,6 +585,8 @@ pub(crate) fn comparison(
         lonely_in_schematic_count: in_schematic,
         compared_once,
         compared_once_count,
+        not_checked,
+        not_checked_count,
     }
 }
 

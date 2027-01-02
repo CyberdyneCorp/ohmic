@@ -597,7 +597,7 @@ fn check(case: u64, rules: &Rules, seen: &mut Seen) {
     }
     let texts = [write(&layout), write(&schematic)];
     let netlists = [parsed(&texts[0]), parsed(&texts[1])];
-    let netlists = [0, 1].map(|side: usize| Netlist { parsed: &netlists[side], cell: Some("top") });
+    let netlists = [0, 1].map(|side: usize| Netlist::new(&netlists[side], Some("top")));
     let show = || format!("case {case}\n{}\n{}", texts[0], texts[1]);
     let Ok(flat) = compare_flat(netlists, rules) else {
         // A mistake can leave a side without any device, or a port connected twice.

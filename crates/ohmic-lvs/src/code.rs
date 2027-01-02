@@ -20,3 +20,11 @@ pub const TOO_LARGE: &str = "E1608";
 pub const NOT_READ: &str = "E1609";
 /// A statement with rules is wrong.
 pub const BAD_RULE: &str = "E1610";
+/// A supply pin that Verilog leaves open, or connects in a way that is not clear.
+pub const OPEN_SUPPLY: &str = "E1611";
+/// A constant in Verilog without a rule that says which net has this level.
+pub const NO_LEVEL: &str = "E1612";
+/// A pin that the Verilog does not mention.
+pub const OPEN_PIN: &str = "W1601";
+/// Something that no file tells, such as the order of the bits of a port.
+pub const GUESSED: &str = "W1602";

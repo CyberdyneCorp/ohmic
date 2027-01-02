@@ -1,11 +1,12 @@
 //! What the comparison has to know about devices, from a file or built in.
 
-use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
+use ohmic_base::{Diagnostic, Dialect, SourceId, Span, fits};
 use ohmic_syntax::settings::{assignments, command_of, number, refuse, share, single};
 use ohmic_syntax::{Arg, Command, Value, Word, split_cards};
 
 use crate::Side;
 use crate::code::BAD_RULE;
+use crate::compare::pin_name;
 use crate::kind::Kind;
 
 /// Sizes may differ by this share unless a rule says otherwise.
@@ -37,6 +38,15 @@ struct PermuteRule {
     pins: Vec<String>,
 }
 
+/// `.supply`: a net, and the pins that are at it where Verilog does not mention them.
+#[derive(Clone, Debug)]
+struct SupplyRule {
+    net: String,
+    pins: Vec<String>,
+    /// The constant that it stands for.
+    level: Option<bool>,
+}
+
 /// How devices of one class are compared.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Traits {
@@ -49,6 +59,8 @@ pub(crate) struct Traits {
     tolerances: Vec<(String, f64)>,
     /// Groups of pins that can be exchanged, as the rules name them.
     pub(crate) permuted: Vec<Vec<String>>,
+    /// Whether a rule says that only its pins and sizes count.
+    pub(crate) is_black_box: bool,
 }
 
 impl Traits {
@@ -62,6 +74,7 @@ impl Traits {
             ignore: Vec::new(),
             tolerances: Vec::new(),
             permuted: Vec::new(),
+            is_black_box: false,
         }
     }
 
@@ -97,6 +110,9 @@ pub struct Rules {
     left_out: Vec<(Option<Side>, String)>,
     /// What to multiply lengths by.
     scales: [Option<f64>; 2],
+    supplies: Vec<SupplyRule>,
+    /// Cells whose inside is not compared.
+    black_boxes: Vec<String>,
 }
 
 /// Devices of the open PDKs that are subcircuits there. The transistors, resistors, diodes and
@@ -145,28 +161,6 @@ pub(crate) fn strips(name: &str, parameter: &str) -> Option<usize> {
     STRIPS.iter().find(is_meant).map(|(_, more, _)| *more)
 }
 
-/// Whether a name fits a pattern in which `*` stands for any text and `?` for one letter.
-fn fits(pattern: &str, name: &str) -> bool {
-    let (pattern, name) = (pattern.as_bytes(), name.as_bytes());
-    let (mut p, mut n) = (0, 0);
-    // Where the last `*` was, and how much of the name it has taken.
-    let mut star = None;
-    while n < name.len() {
-        if pattern.get(p) == Some(&b'*') {
-            star = Some((p, n));
-            p += 1;
-        } else if pattern.get(p).is_some_and(|&letter| letter == b'?' || letter == name[n]) {
-            (p, n) = (p + 1, n + 1);
-        } else if let Some((at, taken)) = star {
-            star = Some((at, taken + 1));
-            (p, n) = (at + 1, taken + 1);
-        } else {
-            return false;
-        }
-    }
-    pattern[p..].iter().all(|&letter| letter == b'*')
-}
-
 fn any_fits(patterns: &[String], name: &str) -> bool {
     patterns.iter().any(|pattern| fits(pattern, name))
 }
@@ -178,7 +172,13 @@ impl Rules {
         let own = self.devices.iter().filter(|rule| any_fits(&rule.names, name));
         let built_in = BUILT_IN.iter().find(|rule| rule.2.iter().any(|known| fits(known, name)));
         let named = own.clone().filter_map(|rule| rule.kind).next_back();
+        // The letter of an element says more than a name.
+        let known = named.or(built_in.map(|(kind, ..)| *kind));
+        let is_device = known.is_some_and(|known| known != Kind::Cell);
+        let is_black_box =
+            kind.is_none_or(|kind| kind == Kind::Cell) && self.is_black_box(name, is_device);
         let mut traits = match (named, kind, built_in) {
+            _ if is_black_box => Traits { is_black_box, ..Traits::new(Kind::Cell) },
             (Some(kind), _, _) => Traits::new(kind),
             (None, None, Some((kind, swap, _))) => Traits { swap: *swap, ..Traits::new(*kind) },
             (None, Some(kind), Some((known, swap, _))) if kind == *known => {
@@ -204,6 +204,56 @@ impl Rules {
         Some(traits)
     }
 
+    /// Whether a cell is a black box, by its name in the schematic or in the layout. A device is none
+    /// because of a `*` or `?`, as `sky130_*` means the cells of a library and not its transistors.
+    fn is_black_box(&self, name: &str, is_device: bool) -> bool {
+        let layout = self.equal.iter().filter(|(_, other)| other == name).map(|(own, _)| &own[..]);
+        layout.chain([name]).any(|name| {
+            let mut boxes = self.black_boxes.iter();
+            boxes.any(|pattern| if is_device { pattern == name } else { fits(pattern, name) })
+        })
+    }
+
+    /// Makes cells black boxes, in which only pins and sizes count. In their names `*` stands for
+    /// any text and `?` for one letter.
+    pub fn add_black_boxes(&mut self, names: impl IntoIterator<Item = String>) {
+        self.black_boxes.extend(names.into_iter().map(|name| name.to_lowercase()));
+    }
+
+    /// The names that [`add_black_boxes`](Self::add_black_boxes) and `.black_box` gave.
+    pub fn black_boxes(&self) -> &[String] {
+        &self.black_boxes
+    }
+
+    /// A name for black boxes that fits none of these cells.
+    pub(crate) fn unused_black_box<'a>(
+        &self,
+        cells: impl Iterator<Item = &'a str> + Clone,
+    ) -> Option<&str> {
+        let is_used = |pattern: &String| {
+            let mut renamed = self.equal.iter().filter(|(own, _)| fits(pattern, own));
+            cells.clone().any(|cell| fits(pattern, cell))
+                || renamed.any(|(_, other)| cells.clone().any(|cell| cell == other))
+        };
+        self.black_boxes.iter().find(|pattern| !is_used(pattern)).map(|pattern| &pattern[..])
+    }
+
+    /// Adds other rules, which win over these.
+    pub fn extend(&mut self, others: Self) {
+        let Self { devices, tolerances, permuted, equal, left_out, scales, supplies, black_boxes } =
+            others;
+        self.devices.extend(devices);
+        self.tolerances.extend(tolerances);
+        self.permuted.extend(permuted);
+        self.equal.extend(equal);
+        self.left_out.extend(left_out);
+        self.supplies.extend(supplies);
+        self.black_boxes.extend(black_boxes);
+        for (own, other) in self.scales.iter_mut().zip(scales) {
+            *own = other.or(*own);
+        }
+    }
+
     /// Whether `.permute` names pins of this device.
     pub(crate) fn permutes(&self, name: &str) -> bool {
         self.permuted.iter().any(|rule| fits(&rule.name, name))
@@ -220,6 +270,22 @@ impl Rules {
             only.is_none_or(|only| only == side) && fits(pattern, name)
         };
         self.left_out.iter().any(fits)
+    }
+
+    /// The supply at a pin that a netlist in Verilog does not mention.
+    pub(crate) fn supply(&self, pin: &str) -> Option<&str> {
+        let is_at = |rule: &&SupplyRule| any_fits(&rule.pins, pin);
+        self.supplies.iter().rev().find(is_at).map(|rule| &rule.net[..])
+    }
+
+    /// The supply that a constant in Verilog stands for.
+    pub(crate) fn level(&self, level: bool) -> Option<&str> {
+        let is_meant = |rule: &&SupplyRule| rule.level == Some(level);
+        self.supplies.iter().rev().find(is_meant).map(|rule| &rule.net[..])
+    }
+
+    pub(crate) fn supplies(&self) -> impl Iterator<Item = &str> {
+        self.supplies.iter().map(|rule| &rule.net[..])
     }
 
     pub(crate) const fn scale(&self, side: Side) -> Option<f64> {
@@ -283,6 +349,7 @@ impl Rules {
                 };
                 self.equal.push((layout, schematic));
             }
+            "black_box" if is_bare && !names.is_empty() => self.add_black_boxes(names),
             "leave_out" if is_bare && !names.is_empty() => {
                 self.left_out.extend(names.into_iter().map(|name| (None, name)));
             }
@@ -305,13 +372,16 @@ impl Rules {
                     self.scales[side_of(side)? as usize] = Some(value);
                 }
             }
-            "device" | "tolerance" | "equal" | "leave_out" | "scale" => {
+            "supply" if !names.is_empty() && !(is_bare && names.len() == 1) => {
+                self.supplies.push(supply_rule(names, &settings)?);
+            }
+            "device" | "tolerance" | "equal" | "leave_out" | "scale" | "supply" | "black_box" => {
                 return refuse(format!("`.{}` is incomplete", command.name.text), span);
             }
             other => {
                 let message = format!(
                     "`.{other}` is no rule; there are `.device`, `.permute`, `.tolerance`, \
-                     `.equal`, `.leave_out` and `.scale`"
+                     `.equal`, `.leave_out`, `.black_box`, `.scale` and `.supply`"
                 );
                 return refuse(message, span);
             }
@@ -346,6 +416,23 @@ fn tolerance(word: &Word) -> Result<f64, Diagnostic> {
     } else {
         refuse("a tolerance is a share from 0 to 1, or a percentage below 100 %", word.span)
     }
+}
+
+fn supply_rule(
+    mut names: Vec<String>,
+    settings: &[(&Word, &[Value])],
+) -> Result<SupplyRule, Diagnostic> {
+    let pins = names.split_off(1).iter().map(|pin| pin_name(pin)).collect();
+    let mut level = None;
+    for (key, values) in settings {
+        let word = single(key, values)?;
+        level = match (&key.text[..], &word.text[..]) {
+            ("constant", "0") => Some(false),
+            ("constant", "1") => Some(true),
+            _ => return refuse("expected `constant=0` or `constant=1`", key.span),
+        };
+    }
+    Ok(SupplyRule { net: names.swap_remove(0), pins, level })
 }
 
 fn device_rule(
@@ -415,21 +502,6 @@ mod tests {
     }
 
     #[test]
-    fn patterns_stand_for_names() {
-        for (pattern, name, expected) in [
-            ("nfet", "nfet", true),
-            ("nfet", "nfet2", false),
-            ("?fet*", "pfet_01v8", true),
-            ("*", "", true),
-            ("a*b*c", "aXbYbZc", true),
-            ("a*b", "abc", false),
-            ("?", "", false),
-        ] {
-            assert_eq!(fits(pattern, name), expected, "{pattern} {name}");
-        }
-    }
-
-    #[test]
     fn built_in_devices_know_their_pins() {
         let rules = Rules::default();
         let swap = |name: &str| rules.traits(name, None).map(|traits| traits.swap);
@@ -469,6 +541,11 @@ mod tests {
             (".leave_out both=c", "`layout=`"),
             (".scale layout=0", "positive"),
             (".permute a 1", "two or more"),
+            (".supply vdd", "incomplete"),
+            (".black_box", "incomplete"),
+            (".black_box a kind=cell", "incomplete"),
+            (".supply vdd vpwr constant=2", "`constant=0`"),
+            (".supply vdd vpwr level=1", "`constant=0`"),
             (".permute a 1 2 1", "`1` is here twice"),
             (".permute a 1 2 swap=yes", "two or more"),
             (".device a kind=cell swap=yes", "`.permute`"),

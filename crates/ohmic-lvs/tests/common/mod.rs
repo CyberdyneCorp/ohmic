@@ -16,7 +16,7 @@ pub(crate) fn try_run(layout: &str, schematic: &str, rules: &str) -> Result<Repo
     let problems = read.read(SourceId(0), rules);
     assert!(problems.is_empty(), "{problems:?}");
     let [layout, schematic] = [parsed(layout), parsed(schematic)];
-    compare([&layout, &schematic].map(|parsed| Netlist { parsed, cell: None }), &read)
+    compare([&layout, &schematic].map(|parsed| Netlist::new(parsed, None)), &read)
 }
 
 pub(crate) fn run(layout: &str, schematic: &str) -> Report {

@@ -64,6 +64,7 @@ fn in_rust(files: [&str; 2]) -> Compared {
         schematic,
         cells: [None, None],
         rules: Vec::new(),
+        libraries: Vec::new(),
         dialect: None,
         flat: false,
         process: Process { name: Some("sky130".into()), ..Process::default() },
@@ -134,6 +135,7 @@ fn same(found: &OhmicComparisonData, files: [&str; 2], expected: &Compared) {
     let once: Vec<_> = once.iter().map(|cell| (text(cell.name), cell.calls)).collect();
     let cells = expected.once.iter().map(|cell| (cell.name.clone(), cell.calls));
     assert_eq!(once, cells.collect::<Vec<_>>());
+    assert_eq!(texts(found.not_checked, found.not_checked_count), report.not_checked);
     same_classes(found, report);
     same_sizes(found, report);
     let pins = records(found.pins, found.pin_count);
@@ -296,6 +298,86 @@ fn rules_decide_and_their_mistakes_are_told() {
 }
 
 #[test]
+fn black_boxes_are_compared_by_their_pins() {
+    let paths = [lvs("pads.gds"), lvs("pads.spice")];
+    let paths = paths.each_ref().map(String::as_str);
+    let with = |name: &*const std::ffi::c_char| OhmicLayoutOptions {
+        black_boxes: std::ptr::from_ref(name),
+        black_box_count: 1,
+        ..sky130()
+    };
+    let (status, comparison, said) = compare_files(paths, Some(with(&c"esd_*".as_ptr())));
+    assert_eq!(status, OK, "{}", error());
+    let found = record(ohmic_comparison_data_of(comparison));
+    assert_eq!((found.verdict, found.warning_count), (MATCH, 0));
+    assert_eq!(texts(found.not_checked, found.not_checked_count), ["the inside of `esd_pad`"]);
+    let extraction = record(found.extraction);
+    let gaps = texts(extraction.not_checked, extraction.not_checked_count);
+    assert_eq!(gaps, ["the inside of `esd_pad`"]);
+    let devices = records(extraction.devices, extraction.device_count);
+    assert_eq!((text(devices[0].model), devices[0].net_count), ("esd_pad".into(), 4));
+    ohmic_messages_free(said);
+    ohmic_comparison_free(comparison);
+
+    let (status, _, said) = compare_files(paths, Some(with(&c"pad".as_ptr())));
+    assert_eq!(status, NETLIST);
+    assert!(messages(said)[0].contains("fits the black box `pad`"), "{}", messages(said)[0]);
+    ohmic_messages_free(said);
+}
+
+#[test]
+fn a_schematic_in_verilog_has_libraries() {
+    let paths = [lvs("inverter.gds"), lvs("inverter.v")];
+    let paths = paths.each_ref().map(String::as_str);
+    let library = [c_text(&lvs("cells.spice"))];
+    let library = [library[0].as_ptr()];
+    let rules = c".supply vdd vpwr\n.supply vss vgnd\n.device sky130_inv_2 kind=cell\n";
+    let with = |rules_text, library_count| OhmicLayoutOptions {
+        rules_text,
+        libraries: library.as_ptr(),
+        library_count,
+        ..sky130()
+    };
+    let (status, comparison, said) =
+        compare_files(paths, Some(with(c".supply vdd vpwr\n.supply vss vgnd\n".as_ptr(), 1)));
+    assert_eq!(status, OK, "{}", error());
+    let found = record(ohmic_comparison_data_of(comparison));
+    assert_eq!((found.verdict, found.warning_count, found.not_checked_count), (MATCH, 0, 0));
+    ohmic_messages_free(said);
+    ohmic_comparison_free(comparison);
+
+    let (status, _, said) = compare_files(paths, Some(with(c"".as_ptr(), 0)));
+    assert_eq!(status, NETLIST);
+    assert!(messages(said)[0].contains("sky130_inv_2"), "{}", messages(said)[0]);
+    ohmic_messages_free(said);
+
+    // As a box the cell has pins only, which the result names. The transistors have no partner then.
+    let (status, comparison, said) = compare_files(paths, Some(with(rules.as_ptr(), 0)));
+    assert_eq!(status, OK, "{}", error());
+    let found = record(ohmic_comparison_data_of(comparison));
+    assert_eq!(found.verdict, MISMATCH);
+    let gaps = texts(found.not_checked, found.not_checked_count);
+    assert!(gaps.contains(&"the inside of `sky130_inv_2`".to_owned()), "{gaps:?}");
+    ohmic_messages_free(said);
+    ohmic_comparison_free(comparison);
+
+    let (status, extraction, _) = {
+        let path = c_text(paths[0]);
+        let input = OhmicInput { path: path.as_ptr(), ..zeroed!(OhmicInput) };
+        let (mut extraction, mut said) = (null_mut(), null_mut());
+        let options = with(null(), 1);
+        let call = c!(ohmic_extract(
+            &raw const input,
+            &raw const options,
+            &raw mut extraction,
+            &raw mut said
+        ));
+        (call, extraction, said)
+    };
+    assert_eq!((status, extraction), (ARGUMENT, null_mut()));
+}
+
+#[test]
 fn what_cannot_be_compared_is_an_error() {
     let (gds, netlist) = (lvs("inverter.gds"), lvs("inverter.spice"));
     let refused =
@@ -383,7 +465,11 @@ fn a_layout_alone() {
     let (status, extraction, _) =
         take(&OhmicLayoutOptions { rules_text: c"x".as_ptr(), ..sky130() });
     assert_eq!((status, extraction), (ARGUMENT, null_mut()));
-    assert!(error().starts_with("rules, a dialect and `flat` are for a comparison"), "{}", error());
+    assert!(
+        error().starts_with("rules, libraries, a dialect and `flat` are for a comparison"),
+        "{}",
+        error()
+    );
 }
 
 /// One record of a file in GDSII.

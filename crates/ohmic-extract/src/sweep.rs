@@ -7,7 +7,9 @@
 use crate::flat::{Label, Outline};
 use crate::layout::Point;
 use crate::links::{Area, Box2, Length, Links, Sets};
-use crate::parts::{ABOVE, Borders, Face, NONE, Parts, Sorter, TO_THE_RIGHT, bits, index};
+use crate::parts::{
+    ABOVE, Borders, Clash, Face, NONE, Parts, Sort, Sorter, TO_THE_RIGHT, bits, index,
+};
 use crate::rules::Rules;
 
 /// A side of an outline that goes up, or down if `winding` is -1. `slope` is how far it goes to
@@ -20,6 +22,8 @@ struct Edge {
     slope: i64,
     layers: u64,
     winding: i32,
+    /// As in [`Outline`].
+    owner: u32,
 }
 
 impl Edge {
@@ -133,6 +137,31 @@ pub(crate) struct Swept {
     pub(crate) twisted: Option<Point>,
     /// The borders: left, right, bottom, top.
     pub(crate) seams: [Seam; 4],
+    /// Places of devices, and whether they belong to a black box. One can have pieces of both.
+    pub(crate) owned: Vec<(u32, bool)>,
+    /// Where a black box does not go together with what is around it.
+    pub(crate) clashes: Vec<(Clash, Point)>,
+    /// For pieces of a black box a place inside them, with the size of what is around it.
+    pub(crate) spots: Vec<(u32, Spot)>,
+    /// With more than this only the largest ones are kept.
+    most_spots: usize,
+}
+
+/// The places in a tile that are kept at first.
+const MOST_SPOTS: usize = 1 << 14;
+
+/// A place inside a piece. That in the largest part of it is the best one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Spot {
+    size: i64,
+    pub(crate) at: Point,
+}
+
+/// How many outlines of each layer a black box has around the current place.
+struct Inside {
+    owner: u32,
+    depths: [i32; 64],
+    layers: u64,
 }
 
 /// One piece of a band.
@@ -147,6 +176,34 @@ struct Cut {
     first: usize,
 }
 
+impl Swept {
+    /// Notes what a piece of a band has to do with black boxes.
+    fn note_boxes(&mut self, sort: &Sort, own: Face, cut: &Cut, borders: &Borders, band: [i64; 2]) {
+        self.clashes.extend(sort.clash.map(|clash| (clash, [cut.bottom[0], band[0]])));
+        for part in bits(sort.parts & borders.owned) {
+            let owned = (own.node(part), sort.boxed >> part & 1 == 1);
+            if self.owned.last() != Some(&owned) {
+                self.owned.push(owned);
+            }
+        }
+        if let Some(spot) = cut.spot(band).filter(|_| borders.probed != 0) {
+            let spots = bits(sort.parts & borders.probed).map(|part| (own.node(part), spot));
+            self.spots.extend(spots);
+        }
+        // There are many more places than pieces.
+        if self.spots.len() > self.most_spots {
+            self.keep_largest_spots();
+            self.most_spots = 2 * self.spots.len().max(MOST_SPOTS);
+        }
+    }
+
+    /// Keeps the largest place of each piece.
+    fn keep_largest_spots(&mut self) {
+        self.spots.sort_unstable_by_key(|&(node, spot)| (node, std::cmp::Reverse(spot)));
+        self.spots.dedup_by_key(|(node, _)| *node);
+    }
+}
+
 struct Sweep<'a> {
     tile: Box2,
     borders: &'a Borders,
@@ -154,6 +211,10 @@ struct Sweep<'a> {
     found: Swept,
     /// How many outlines of each layer are around the current place.
     depths: [i32; 64],
+    /// The same for what is outside of black boxes, and for each box.
+    insides: Vec<Inside>,
+    /// The layers of these.
+    drawn: Vec<u64>,
     cuts: Vec<Cut>,
     nodes: Vec<u32>,
     /// The line along the top of the band below.
@@ -185,8 +246,14 @@ pub(crate) fn sweep(
             forbidden: Vec::new(),
             twisted: None,
             seams: std::array::from_fn(|_| Seam::default()),
+            owned: Vec::new(),
+            clashes: Vec::new(),
+            spots: Vec::new(),
+            most_spots: MOST_SPOTS,
         },
         depths: [0; 64],
+        insides: Vec::new(),
+        drawn: Vec::new(),
         cuts: Vec::new(),
         nodes: Vec::new(),
         below: Seam::default(),
@@ -223,8 +290,9 @@ fn clip(tile: Box2, outline: Outline, edges: &mut Vec<Edge>) {
         let winding = if from[1] < to[1] { -1 } else { 1 };
         let (start, end) = if winding < 0 { (from, to) } else { (to, from) };
         let slope = (end[0] - start[0]).signum();
-        let layers = outline.layers;
-        let whole = Edge { low: start[1], high: end[1], x: start[0], slope, layers, winding };
+        let Outline { layers, owner, .. } = outline;
+        let whole =
+            Edge { low: start[1], high: end[1], x: start[0], slope, layers, winding, owner };
         let mut heights = [start[1].max(bottom), end[1].min(top), 0, 0];
         if heights[0] >= heights[1] {
             continue;
@@ -305,11 +373,12 @@ impl Sweep<'_> {
         let mut is_slanted = false;
         // The layers whose outlines have an edge at the current place.
         let mut changed = 0;
+        let has_boxes = edges.iter().any(|edge| edge.owner != 0);
         let mut at = 0;
         loop {
             let here = edges.get(at).map_or([right, right], |edge| [edge.at(low), edge.at(high)]);
             if here != start {
-                let sort = self.sorter.sort(layers);
+                let sort = if has_boxes { self.mixed_sort() } else { self.sorter.sort(layers) };
                 match self.cuts.last_mut() {
                     Some(last) if last.sort == sort => {
                         [last.bottom[1], last.top[1]] = here;
@@ -334,6 +403,9 @@ impl Sweep<'_> {
                 let bit = 1 << layer;
                 layers = if *depth == 0 { layers & !bit } else { layers | bit };
             }
+            if has_boxes {
+                self.enter(edge);
+            }
             at += 1;
             let is_last_here =
                 edges.get(at).is_none_or(|next| [next.at(low), next.at(high)] != start);
@@ -345,6 +417,35 @@ impl Sweep<'_> {
         }
         // What is open at the right border ends there.
         self.depths = [0; 64];
+        self.insides.clear();
+    }
+
+    /// Notes an edge of a black box, or of what is outside.
+    fn enter(&mut self, edge: &Edge) {
+        let found = self.insides.iter().position(|inside| inside.owner == edge.owner);
+        let at = found.unwrap_or_else(|| {
+            self.insides.push(Inside { owner: edge.owner, depths: [0; 64], layers: 0 });
+            self.insides.len() - 1
+        });
+        let inside = &mut self.insides[at];
+        for layer in bits(edge.layers.into()) {
+            let depth = &mut inside.depths[usize::from(layer)];
+            *depth += edge.winding;
+            let bit = 1 << layer;
+            inside.layers = if *depth == 0 { inside.layers & !bit } else { inside.layers | bit };
+        }
+    }
+
+    /// The sort of a place with black boxes.
+    fn mixed_sort(&mut self) -> u32 {
+        let of = |inside: &Inside| inside.layers;
+        let outside = self.insides.iter().find(|inside| inside.owner == 0).map_or(0, of);
+        self.drawn.clear();
+        self.drawn.push(outside);
+        let boxes = self.insides.iter().filter(|inside| inside.owner != 0);
+        self.drawn.extend(boxes.map(of).filter(|layers| *layers != 0));
+        self.drawn[1..].sort_unstable();
+        self.sorter.sort_mixed(&self.drawn)
     }
 
     /// Gives each part of each piece a node: that of the piece below or beside it, or a new one.
@@ -435,6 +536,7 @@ impl Sweep<'_> {
                 let around = Box2 { low: [left, low], high: [right, high] };
                 self.found.areas.push((own.node(part), Area::new(height * widths, around)));
             }
+            self.found.note_boxes(sort, own, cut, self.borders, [low, high]);
             if at > 0 {
                 let before = face(&self.sorter, &self.nodes, &self.cuts[at - 1]);
                 let mut length = Length::default();
@@ -496,6 +598,11 @@ impl Sweep<'_> {
             is_same
         });
         found.labels.iter_mut().for_each(|(_, node)| *node = number(*node));
+        found.owned.iter_mut().for_each(|(node, _)| *node = number(*node));
+        found.owned.sort_unstable();
+        found.owned.dedup();
+        found.spots.iter_mut().for_each(|(node, _)| *node = number(*node));
+        found.keep_largest_spots();
         found
     }
 }
@@ -580,13 +687,24 @@ fn face<'a>(sorter: &Sorter, nodes: &'a [u32], cut: &Cut) -> Face<'a> {
 }
 
 impl Cut {
+    /// A place inside, if one is at whole units.
+    fn spot(&self, [low, high]: [i64; 2]) -> Option<Spot> {
+        let y = low.midpoint(high);
+        let [left, right] = [0, 1].map(|end: usize| self.side(end, y, [low, high]));
+        let x = left.midpoint(right);
+        let size = (high - low) * (self.bottom[1] - self.bottom[0] + self.top[1] - self.top[0]);
+        (low < y && left < x).then_some(Spot { size, at: [x, y] })
+    }
+
+    /// Where its left or right side is at a height.
+    const fn side(&self, end: usize, y: i64, [low, high]: [i64; 2]) -> i64 {
+        let (bottom, top) = (self.bottom[end], self.top[end]);
+        // Slopes are -1, 0 or 1.
+        bottom + (top - bottom) / (high - low) * (y - low)
+    }
+
     /// Whether a point lies in the piece or on its border.
-    fn holds(&self, [x, y]: Point, [low, high]: [i64; 2]) -> bool {
-        let side = |end: usize| {
-            let (bottom, top) = (self.bottom[end], self.top[end]);
-            // Slopes are -1, 0 or 1.
-            bottom + (top - bottom) / (high - low) * (y - low)
-        };
-        side(0) <= x && x <= side(1)
+    fn holds(&self, [x, y]: Point, band: [i64; 2]) -> bool {
+        self.side(0, y, band) <= x && x <= self.side(1, y, band)
     }
 }

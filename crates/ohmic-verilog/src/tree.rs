@@ -12,9 +12,11 @@ use crate::primitive::Table;
 
 /// A name with its place.
 #[derive(Clone, Debug)]
-pub(crate) struct Word {
-    pub(crate) text: Arc<str>,
-    pub(crate) place: Place,
+pub struct Word {
+    /// The name, without the backslash of an escaped one.
+    pub text: Arc<str>,
+    /// Where it stands.
+    pub place: Place,
 }
 
 /// An expression.

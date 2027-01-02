@@ -5,11 +5,12 @@ use std::fmt::Write as _;
 
 use ohmic_base::Severity;
 
-use crate::flat::Flat;
+use crate::boxes::{self, BlackBox, Boxes, Connected};
+use crate::flat::{Flat, Label, Use};
 use crate::grid::Plane;
 use crate::layout::Point;
 use crate::lines::{coil, fingers};
-use crate::links::{Area, Length, Sets, side};
+use crate::links::{Area, Length, Near, Sets, side};
 use crate::parts::{Parts, bits};
 use crate::problem::Problem;
 use crate::rules::{Complaint, Device, Limit, Mark, Measure, Measured, Pin, Quantity, Rules};
@@ -36,8 +37,14 @@ pub struct Extraction {
     pub nets: Vec<String>,
     /// The nets that have a label, which are the pins of the cell.
     pub ports: Vec<usize>,
-    /// The devices.
+    /// Further labels of these nets, which are not the name of any net.
+    pub further: Vec<(usize, Vec<String>)>,
+    /// The devices, and the black boxes with the name of their cell as the model.
     pub devices: Vec<Found>,
+    /// The sorts of black boxes, whose inside was not read.
+    pub black_boxes: Vec<BlackBox>,
+    /// What the pins of the black boxes do not tell.
+    pub unchecked: Vec<String>,
     /// What may be wrong with the layout.
     pub warnings: Vec<Problem>,
 }
@@ -107,7 +114,8 @@ impl Facts {
         for &(region, length) in &plane.outlines {
             sizes.entry(region).and_modify(|size| size.1.add(length));
         }
-        let marks = plane.labels.iter().filter(|(label, _)| flat.labels[*label].is_mark);
+        let marks =
+            plane.labels.iter().filter(|(label, _)| flat.labels[*label].use_of == Use::Mark);
         Self {
             ends,
             over: grouped(plane.over.iter().map(|&[body, other]| (body, other))),
@@ -141,10 +149,14 @@ struct Reader<'a> {
     /// The net of each region, and its part of it that holds together without weak wires.
     nets: Vec<u32>,
     firm: Vec<u32>,
+    /// The pairs of regions that weak wires connect.
+    weak: Vec<[u32; 2]>,
     /// The regions that are pins of devices.
     pins: HashSet<u32>,
     /// Which texts marked a device.
     is_used: Vec<bool>,
+    /// The labels of a net that are not its name.
+    further: BTreeMap<u32, Vec<String>>,
     problems: Vec<Problem>,
 }
 
@@ -153,7 +165,7 @@ struct Reader<'a> {
 pub(crate) fn read(
     cell: &str,
     flat: &Flat,
-    plane: &Plane,
+    (plane, boxes): (&Plane, Option<&Boxes>),
     rules: &Rules,
     unit: f64,
     joined: &[String],
@@ -161,22 +173,51 @@ pub(crate) fn read(
     let mut sets = plane.firm.clone();
     join_labels(flat, plane, joined, &mut sets);
     let firm = sets.all();
-    plane.weak.iter().for_each(|&pair| sets.join(pair));
+    let boxes = match boxes {
+        Some(boxes) => Some((boxes, boxes.places(flat, plane, rules)?)),
+        None => None,
+    };
+    let mut weak = plane.weak.clone();
+    let mut unchecked = Vec::new();
+    if let Some((boxes, places)) = &boxes {
+        let used = used_outside(flat, plane);
+        let (more, apart) = boxes.contacts(places, plane, rules, (&sets, &firm, &used));
+        weak.extend(more);
+        unchecked = apart;
+    }
+    weak.iter().for_each(|&pair| sets.join(pair));
     let nets = sets.all();
     let unit = unit / rules.unit;
     let facts = Facts::new(flat, plane);
     let (is_used, problems) = (vec![false; flat.labels.len()], Vec::new());
     let pins = HashSet::new();
-    let mut reader =
-        Reader { rules, plane, flat, facts, unit, nets, firm, pins, is_used, problems };
+    let further = BTreeMap::new();
+    let mut reader = Reader {
+        rules,
+        plane,
+        flat,
+        facts,
+        unit,
+        nets,
+        firm,
+        weak,
+        pins,
+        is_used,
+        further,
+        problems,
+    };
     let mut devices = reader.devices();
+    let near = boxes.as_ref().map(|boxes| {
+        unchecked.extend(reader.boxes(boxes, &mut devices));
+        boxes.0.near(&reader.firm, &boxes.1)
+    });
     devices.sort_by(|a, b| {
         (a.place[1], a.place[0], &a.model).cmp(&(b.place[1], b.place[0], &b.model))
     });
     let names = reader.names(&devices);
-    reader.report_near();
+    reader.report_near(&near.unwrap_or_default());
     reader.report_weak();
-    let mut problems = reader.problems;
+    let Reader { further, mut problems, .. } = reader;
     problems.extend(plane.problems.iter().cloned());
     if problems.iter().any(|problem| problem.severity == Severity::Error) {
         return Err(problems);
@@ -194,7 +235,32 @@ pub(crate) fn read(
     }
     ports.sort_by(|&a, &b| nets[a].cmp(&nets[b]));
     devices.iter_mut().flat_map(|device| &mut device.nets).for_each(|net| *net = numbers[net]);
-    Ok(Extraction { cell: cell.to_owned(), nets, ports, devices, warnings: problems })
+    let names: HashSet<String> = nets.iter().map(|name| name.to_lowercase()).collect();
+    let further = further.into_iter().filter_map(|(net, mut labels)| {
+        labels.retain(|label| !names.contains(&label.to_lowercase()));
+        (!labels.is_empty()).then(|| (numbers[&(net as usize)], labels))
+    });
+    let further = further.collect();
+    Ok(Extraction {
+        cell: cell.to_owned(),
+        nets,
+        ports,
+        further,
+        devices,
+        black_boxes: boxes.map(|(boxes, _)| boxes.list()).unwrap_or_default(),
+        unchecked,
+        warnings: problems,
+    })
+}
+
+/// The regions outside of black boxes that have a label or are at a device.
+fn used_outside(flat: &Flat, plane: &Plane) -> HashSet<u32> {
+    let bodies = plane.owned.iter().filter(|(_, is_boxed)| !is_boxed);
+    let bodies: HashSet<u32> = bodies.map(|&(body, _)| body).collect();
+    let touches = plane.touches.iter().filter(|touch| bodies.contains(&touch.body));
+    let labels = plane.labels.iter();
+    let labels = labels.filter(|(label, _)| flat.labels[*label].use_of == Use::Name);
+    touches.map(|touch| touch.wire).chain(labels.map(|&(_, region)| region)).collect()
 }
 
 /// Joins all pieces that have the same label, if the label is one of `joined`.
@@ -203,7 +269,7 @@ fn join_labels(flat: &Flat, plane: &Plane, joined: &[String], sets: &mut Sets) {
     for &(label, region) in &plane.labels {
         let label = &flat.labels[label];
         let name = label.text.to_lowercase();
-        if !label.is_mark && joined.iter().any(|joined| joined.to_lowercase() == name) {
+        if label.use_of == Use::Name && joined.iter().any(|joined| joined.to_lowercase() == name) {
             sets.join([region, *first.entry(name).or_insert(region)]);
         }
     }
@@ -235,10 +301,24 @@ impl Reader<'_> {
         let first_body = self.rules.wires.len();
         let rules = self.rules;
         let (mut found, mut complaints) = (Vec::new(), BTreeMap::new());
+        // Whether a place of a device is outside of black boxes, and whether it is in one.
+        let mut owners: HashMap<u32, [bool; 2]> = HashMap::new();
+        for &(region, is_boxed) in &self.plane.owned {
+            owners.entry(region).or_default()[usize::from(is_boxed)] = true;
+        }
         for (at, region) in self.plane.regions.iter().enumerate() {
             let body = usize::from(region.part).checked_sub(first_body);
             let Some(body) = body.map(|body| &rules.bodies[body]) else { continue };
             let place = region.place().map(|value| value.div_euclid(2));
+            match owners.get(&(at as u32)) {
+                Some([false, true]) => continue,
+                Some([true, true]) if !body.devices.is_empty() => {
+                    let message = "a device goes over the border of a black box";
+                    self.problems.push(Problem::error(message, Some(place)));
+                    continue;
+                }
+                _ => {}
+            }
             if let Some(complaint) = &body.complaint {
                 self.complain(complaint, at as u32, &mut complaints);
             }
@@ -251,6 +331,37 @@ impl Reader<'_> {
             self.warn_of_places(message, places);
         }
         found
+    }
+
+    /// Adds the black boxes to the devices. Gives what their pins do not tell.
+    fn boxes(
+        &mut self,
+        (boxes, places): &(&Boxes, boxes::Places),
+        devices: &mut Vec<Found>,
+    ) -> Vec<String> {
+        let names = self.labels_of_nets().map(|(_, region)| region);
+        let used = names.chain(self.pins.iter().copied()).collect();
+        let (plane, rules, nets, firm) = (self.plane, self.rules, &self.nets, &self.firm);
+        let found = boxes::Found { plane, nets, firm, used: &used, rules };
+        let Connected { pins, problems, unchecked } = boxes.connect(self.flat, &found, places);
+        self.problems.extend(boxes.warnings.iter().cloned());
+        self.problems.extend(problems);
+        for ((at, pins), placed) in pins.into_iter().enumerate().zip(&self.flat.boxes) {
+            devices.push(Found {
+                model: spice_name(boxes.name_of(at)),
+                nets: pins.iter().map(|&pin| self.nets[pin as usize] as usize).collect(),
+                sizes: Vec::new(),
+                place: self.flat.around_box(placed).low.map(|value| value.div_euclid(2)),
+            });
+            self.pins.extend(pins);
+        }
+        unchecked
+    }
+
+    /// The labels that name nets, with their regions.
+    fn labels_of_nets(&self) -> impl Iterator<Item = (usize, u32)> {
+        let labels = self.plane.labels.iter().copied();
+        labels.filter(|&(label, _)| self.flat.labels[label].use_of == Use::Name)
     }
 
     /// Reports a place that is wrong, or keeps it if it is only a warning.
@@ -484,17 +595,19 @@ impl Reader<'_> {
         let mut labels: BTreeMap<u32, BTreeMap<String, &str>> = BTreeMap::new();
         let flat = self.flat;
         let mut is_placed = self.is_used.clone();
-        let names = self.plane.labels.iter().filter(|(label, _)| !flat.labels[*label].is_mark);
-        for &(label, region) in names {
+        let names: Vec<_> = self.labels_of_nets().collect();
+        for (label, region) in names {
             let net = self.nets[region as usize];
             is_placed[label] = true;
             let text = &flat.labels[label].text[..];
             labels.entry(net).or_default().entry(text.to_lowercase()).or_insert(text);
             used.insert(net);
         }
-        for (label, _) in flat.labels.iter().zip(is_placed).filter(|(_, is_placed)| !is_placed) {
+        let is_text = |label: &Label| !matches!(label.use_of, Use::Piece(_));
+        let lost = flat.labels.iter().zip(is_placed).filter(|(_, is_placed)| !is_placed);
+        for (label, _) in lost.filter(|(label, _)| is_text(label)) {
             let wire = self.rules.name_of(label.parts);
-            let message = if label.is_mark {
+            let message = if label.use_of == Use::Mark {
                 format!("the text `{}` marks no device", label.text)
             } else {
                 format!("the label `{}` is not on `{wire}`", label.text)
@@ -510,6 +623,10 @@ impl Reader<'_> {
         let mut names: BTreeMap<u32, (String, bool)> = BTreeMap::new();
         for (net, texts) in labels {
             let name = self.name_of_pin(&texts, places[&net].1, &mut taken);
+            if texts.len() > 1 {
+                let others = texts.values().skip(1).map(|text| spice_name(text)).collect();
+                self.further.insert(net, others);
+            }
             names.insert(net, (name, true));
         }
         for (at, ground) in self.rules.grounds.iter().enumerate() {
@@ -550,11 +667,12 @@ impl Reader<'_> {
 
     /// Warns of wires that touch each other, which may connect them on the chip, but are two nets
     /// here.
-    fn report_near(&mut self) {
+    /// Those in a black box are its own matter.
+    fn report_near(&mut self, boxed: &HashMap<[u32; 2], Vec<usize>>) {
         let mut seen: BTreeMap<[u8; 2], Vec<Point>> = BTreeMap::new();
         for near in &self.plane.near {
             let [one, other] = near.nodes.map(|region| region as usize);
-            if self.nets[one] != self.nets[other] {
+            if self.nets[one] != self.nets[other] && !self.is_boxed(near, boxed) {
                 let mut parts = [one, other].map(|region| self.plane.regions[region].part);
                 parts.sort_unstable();
                 seen.entry(parts).or_default().push(near.place);
@@ -577,17 +695,25 @@ impl Reader<'_> {
         }
     }
 
+    /// Whether two pieces touch inside of a black box.
+    fn is_boxed(&self, near: &Near, boxed: &HashMap<[u32; 2], Vec<usize>>) -> bool {
+        let mut pair = near.nodes.map(|region| self.firm[region as usize]);
+        pair.sort_unstable();
+        let boxes = boxed.get(&pair).into_iter().flatten();
+        let mut around = boxes.map(|&at| self.flat.around_box(&self.flat.boxes[at]));
+        around.any(|around| around.holds(near.place))
+    }
+
     /// Warns of nets that only weak wires hold together, such as the substrate. Pieces that
     /// neither a device nor a label uses carry no current, as most guard rings.
     fn report_weak(&mut self) {
         let is_weak = |region: u32| self.drawn(region) & self.rules.weak != 0;
-        let names = self.plane.labels.iter().filter(|(label, _)| !self.flat.labels[*label].is_mark);
-        let uses = names.map(|&(_, region)| region).chain(self.pins.iter().copied());
+        let uses = self.labels_of_nets().map(|(_, region)| region).chain(self.pins.iter().copied());
         let uses = uses.filter(|&region| !is_weak(region));
         let used: HashSet<u32> = uses.map(|region| self.firm[region as usize]).collect();
         // For each net the pieces, and the weak wires between them.
         let mut held: BTreeMap<u32, (BTreeSet<u32>, Parts)> = BTreeMap::new();
-        for &pair in &self.plane.weak {
+        for &pair in &self.weak {
             let (pieces, weak) = held.entry(self.nets[pair[0] as usize]).or_default();
             for region in pair {
                 let piece = self.firm[region as usize];
@@ -723,21 +849,41 @@ impl Names {
     }
 }
 
-/// Spaces would end a name in a netlist, and some signs mean something else there.
-fn spice_name(name: &str) -> String {
+/// The name that something in a layout has in a netlist. Spaces would end it there, and some signs mean
+/// something else.
+#[must_use]
+pub fn spice_name(name: &str) -> String {
     name.replace(|letter: char| letter.is_whitespace() || "=(),{}'\"".contains(letter), "_")
 }
 
 impl Extraction {
-    /// The circuit as a subcircuit of SPICE. `note` stands in its first line.
-    pub fn netlist(&self, note: &str) -> String {
-        let mut out = format!("* {}\n", note.replace('\n', " "));
-        let ports = self.ports.iter().map(|&net| &self.nets[net][..]);
+    /// What the circuit does not show: the inside of the black boxes, and what their pins do not tell.
+    #[must_use]
+    pub fn not_checked(&self) -> Vec<String> {
+        let inside = self.black_boxes.iter().map(|cell| format!("the inside of `{}`", cell.name));
+        self.unchecked.iter().cloned().chain(inside).collect()
+    }
+
+    /// The names of the black boxes in the netlist.
+    pub fn devices_of_boxes(&self) -> impl Iterator<Item = String> {
+        self.black_boxes.iter().map(|black_box| spice_name(&black_box.name))
+    }
+
+    /// The name of the subcircuit in the netlist.
+    pub fn subcircuit(&self) -> String {
         let mut cell = spice_name(&self.cell);
         // A test cell is often called like its device, but no subcircuit can contain itself.
         while self.devices.iter().any(|device| device.model.eq_ignore_ascii_case(&cell)) {
             cell.push_str("_cell");
         }
+        cell
+    }
+
+    /// The circuit as a subcircuit of SPICE. `note` stands in its first line.
+    pub fn netlist(&self, note: &str) -> String {
+        let mut out = format!("* {}\n", note.replace('\n', " "));
+        let ports = self.ports.iter().map(|&net| &self.nets[net][..]);
+        let cell = self.subcircuit();
         write_line(&mut out, [".subckt", &cell].into_iter().chain(ports));
         for (at, device) in self.devices.iter().enumerate() {
             let [x, y] = device.place.map(in_name);
@@ -752,6 +898,16 @@ impl Extraction {
             );
         }
         out.push_str(".ends\n");
+        for BlackBox { name, pins, count } in &self.black_boxes {
+            let times = if *count == 1 { "once".to_owned() } else { format!("{count} times") };
+            let _ = writeln!(out, "* A black box, there {times}. Its inside was not read.");
+            let name = spice_name(name);
+            write_line(
+                &mut out,
+                [".subckt", &name].into_iter().chain(pins.iter().map(|pin| &pin[..])),
+            );
+            out.push_str(".ends\n");
+        }
         out
     }
 }

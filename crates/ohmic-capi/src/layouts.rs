@@ -28,6 +28,7 @@ pub(crate) struct Given {
 pub(crate) struct Ways {
     pub(crate) process: Process,
     pub(crate) rules: Vec<PathBuf>,
+    pub(crate) libraries: Vec<PathBuf>,
     pub(crate) rules_text: Option<String>,
     pub(crate) dialect: Option<String>,
     pub(crate) flat: bool,
@@ -47,8 +48,10 @@ pub(crate) fn compare(
     ways: Ways,
 ) -> Outcome<Made<OhmicComparisonData>> {
     let dialect = ways.dialect.as_deref().map(str::parse::<Dialect>).transpose();
-    let mut rules: Vec<_> =
-        ways.rules.into_iter().map(|path| Input { path, content: None }).collect();
+    let files = |paths: Vec<PathBuf>| -> Vec<Input> {
+        paths.into_iter().map(|path| Input { path, content: None }).collect()
+    };
+    let mut rules = files(ways.rules);
     rules.extend(
         ways.rules_text.map(|text| Input { path: RULES.into(), content: Some(text.into_bytes()) }),
     );
@@ -57,6 +60,7 @@ pub(crate) fn compare(
         schematic: schematic.input,
         cells: [layout.cell, schematic.cell],
         rules,
+        libraries: files(ways.libraries),
         dialect: dialect.map_err(Failure::argument)?,
         flat: ways.flat,
         process: ways.process,
@@ -74,9 +78,10 @@ pub(crate) fn compare(
 
 /// Finds the circuit of a layout.
 pub(crate) fn extract(layout: &Given, ways: &Ways) -> Outcome<Made<OhmicExtractionData>> {
-    if !ways.rules.is_empty() || ways.rules_text.is_some() || ways.dialect.is_some() || ways.flat {
-        let message =
-            "rules, a dialect and `flat` are for a comparison, and not for a layout alone";
+    let has_rules = !ways.rules.is_empty() || ways.rules_text.is_some();
+    if has_rules || !ways.libraries.is_empty() || ways.dialect.is_some() || ways.flat {
+        let message = "rules, libraries, a dialect and `flat` are for a comparison, and not for a layout \
+                       alone";
         return Err(Failure::argument(message));
     }
     let (cell, process) = (layout.cell.as_deref(), &ways.process);

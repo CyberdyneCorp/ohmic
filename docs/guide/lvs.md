@@ -48,13 +48,15 @@ The table shows how many devices each side has, and how many are left once those
 | `-p`, `--process NAME` | The process of a layout: `sky130`, `gf180mcu`, `sg13g2`, or a [file that describes one](#other-processes) |
 | `--option NAME=VALUE` | What the layers do not tell about a process, see [below](#layouts). Can be repeated |
 | `--join NET` | A net of a layout whose pieces will be connected outside the cell. Can be repeated |
+| `--black-box NAME` | Compare only the pins of these cells, see [below](#cells-as-black-boxes). `*` and `?` stand for any text and any letter. Can be repeated |
+| `-l`, `--library FILE` | The cells that the schematic uses, in SPICE or CDL. Can be repeated. For a [schematic in Verilog](#schematics-in-verilog) it can also be in Verilog |
 | `-r`, `--rules FILE` | What devices are and how to compare them, see [below](#rules). Can be repeated |
 | `--limit N` | How many differences of each sort to show, 20 by default |
 | `--flat` | Compare every device of the whole circuit, also in [cells that repeat](#cells-that-repeat) |
 | `--json` | The result in JSON, with all differences |
 | `-d`, `--dialect PROGRAM` | The program that both netlists were written for |
 
-The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not, and 2 if a file cannot be read or a layout has devices that are not supported. The schematic can also be one of [KiCad](schematics.md#kicad).
+The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not, and 2 if a file cannot be read or a layout has devices that are not supported. The schematic can also be [in Verilog](#schematics-in-verilog), as place and route writes it, or one of [KiCad](schematics.md#kicad).
 
 ## What is compared
 
@@ -79,6 +81,103 @@ The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not
 | `cell` | All, but none that a layout decides, such as `nf` |
 
 An empty subcircuit is a device of the kind `cell`: its pins count, and the output says that nothing else was compared.
+
+### What was not checked
+
+A match can be true and still not cover everything. What it does not cover is in the verdict, in a list above it, and in `not_checked` of the JSON:
+
+```text
+MATCH: 1 device, 3 nets and 3 pins. Not checked: the inside of `ram`
+```
+
+| Entry | Meaning | With `--strict` |
+| --- | --- | --- |
+| ``the inside of `ram` `` | A black box: only its pins were compared | Allowed, as a rule or an empty definition says so |
+| `` `fill_1`, left out by a rule `` | The devices do not count, whatever they are connected to | Allowed, as a rule says so |
+| ``that the `pwell` in black boxes is connected to `iovss` `` | Only contacts inside of black boxes connect this net to the substrate or a well, and others to the same one. They count as separate | Allowed, as a black box was asked for |
+| ``what the `nw` of `pad` is connected to`` | A well or the substrate of a [black box](#cells-as-black-boxes) has no text | Refused |
+| ``what touches `met3` of `pad` where it has no text`` | Another black box touches a wire without a text | Refused |
+| ``whether `pad` connects the pieces of its pin `vdd` `` | A net outside reaches only one of several pieces of a pin | Refused |
+| ``what reaches tiny pieces of `pad` `` | A black box has pieces smaller than a unit of the file, and a wire at one of them is not noticed | Refused |
+| `the names of the pins` | No pin has the same name on both sides, as for two circuits without pins | Allowed |
+| ``the order of the bits of `d` of `ram` `` and ``the order of the pins of `ram` `` | [Guessed](#libraries), as no file has it | Refused |
+
+`--strict` refuses what Ohmic had to assume by itself, as each such entry comes with a warning, and allows what the files and rules say. So read the verdict line even then. Sizes that were not compared are in the last column of the table.
+
+## Schematics in Verilog
+
+The netlist that place and route writes, as OpenROAD and OpenLane do, can be the schematic without a conversion. `--library` gives its cells:
+
+```sh
+ohmic lvs examples/lvs/inverter.gds examples/lvs/inverter.v --process sky130 \
+  --library examples/lvs/cells.spice --rules examples/lvs/supplies.rules
+```
+
+```text
+Layout:    `inverter` of examples/lvs/inverter.gds
+Schematic: `inverter` of examples/lvs/inverter.v
+
+  Device                       Layout  Schematic  Compared  Not compared
+  sky130_fd_pr__nfet_01v8      1       1          l w       -
+  sky130_fd_pr__pfet_01v8_hvt  2 -> 1  1          l w       -
+  nets                         4       4
+
+MATCH: 2 devices, 4 nets and 4 pins
+```
+
+A file with the ending `.v`, `.vg`, `.vh`, `.sv` or `.verilog`, or with lines that begin with `module` and `endmodule`, is Verilog. Every module becomes a subcircuit, and everything else in this guide holds as for SPICE.
+
+**What is read:** modules with both styles of ports, wires and vectors, slices, concatenations and repetitions, constants, `supply0` and `supply1`, `assign` between nets, instances with pins by name or by order, open pins, `\\escaped ` names,
+comments, attributes, and parameters of instances. **Everything else is an error with its line**: `always`, `initial`, operators, gates, functions, tables and delays are behaviour and no connections.
+
+### Supplies
+
+Such a netlist often has no supplies. A rule says which net the pins of the cells are at, and which net a constant is:
+
+```spice
+.supply VDD VPWR VPB constant=1
+.supply VSS VGND VNB constant=0
+```
+
+- **The first name is the net**, and the others are pins of cells, where `*` and `?` stand for any text. A module that has a port of this name uses it. Otherwise it is one net of the whole circuit, as with `.global`, and counts like a pin.
+- **The rule only fills gaps.** A pin that the Verilog connects stays as it is. One of a rule that the Verilog leaves open, as with `.VPWR()`, is an error.
+- **A supply pin that is neither in the Verilog nor in a rule is an error** (`E1611`) and no open pin. These are pins that a library uses as the bulk of a transistor or has as a supply, or with names such as `VDD`, `VGND` or `VNW`.
+- **A constant `1'b0` or `1'b1` without a rule** is an error, too (`E1612`). So are `supply0` and `supply1`. With the rules above, `supply1 VDD;` declares the net `VDD` of the rule.
+
+### Libraries
+
+| Case | What happens |
+| --- | --- |
+| A cell is in no file | An error. `.device NAME kind=cell` makes it a black box, and `.leave_out` ignores it |
+| The cell does not have the pin | An error |
+| Nothing says what a pin is at | A warning (`W1601`), and the pin is open. `.y()` says that this is meant, and gives no warning |
+| Two modules or two cells of one name | An error, also if the names differ only in capital letters, which SPICE ignores |
+| Two nets of a module differ only in capital letters | They stay two nets |
+| A module without a content in a file for `--library`, as in `sky130_fd_sc_hd__blackbox.v` | It only tells the order of the pins and bits of a cell. Supplies such as `supply1 VPWR;` in it are no pins |
+| A black box in Verilog has pins by name | They are compared by name. A module without a content in a file for `--library` gives their order and the order of their bits |
+| A black box has pins by order, or a vector at a pin whose bits nobody declares | Its first bit is taken as the highest. A warning (`W1602`) says so, and `not_checked` names it |
+| `.option scale` in a library | It has no effect, as in an included file. Use `.scale schematic=1u` if lengths are in micrometres and the process does not expect that |
+| Elements outside of the subcircuits of a library | They are not read, with a warning |
+
+`d[3]` of Verilog is the pin `d[3]` or `d<3>` of the layout or the library, also for black boxes.
+
+**Two ports at one net**, by `assign` or in a cell, are one net in the layout, with one name. They match if the layout has a text for either of them, and are a short if the layout has two nets. If the schematic has two nets and the layout one, that is a
+short as well.
+
+### Netlists of OpenROAD
+
+- **Write all cells.** The usual `6_final.v` has no decoupling, antenna or fill cells, whose transistors and diodes are in the layout, so the verdict is a mismatch. `write_verilog` without `-remove_cells` writes them.
+- **With supplies:** `write_verilog -include_pwr_gnd` connects them by name. Then `.supply` is only needed for wells without a pin in the netlist.
+- **Unused outputs** are not written by OpenROAD at all, such as the second output of an adder. Each such pin of a cell is the warning `W1601`, so `--strict` refuses most large blocks. Read the list: it should have outputs only.
+- **Fill and taps** have no devices. `.leave_out *fill* *tap*` leaves them out, and the verdict names them.
+
+### Limits of Verilog
+
+- A design in several files: the first is the schematic, and the others are given with `--library`. `` `include `` is an error.
+- A cell of a library in SPICE cannot use a module of the Verilog.
+- SystemVerilog beyond what Verilog-2005 has, such as interfaces, is an error. So are one signal in two ports, as in `(.a(n), .b(n))`, and `defparam`.
+- Parameters of an instance go to a cell in SPICE, with a warning if it has none of this name. For a module they are an error.
+- The layout cannot be in Verilog.
 
 ## Cells that repeat
 
@@ -160,7 +259,7 @@ The name of a device has the place of its lower left corner in nanometres. The o
 - **Diffusion with both implants, or with none,** is read as no conductor where silicide does not cover it, which is always so in `sky130`. That is a warning, too.
 - **Files** are in GDSII or OASIS, and can be packed with gzip. At most 500 cells can lie inside each other, and the plane can have 2 billion corners and copies of cells. A routed block with 71 000 transistors has 5
   million corners. The limits stop absurd files, and not all that are too large for a computer: each corner takes about 200 bytes, so 100 million need 20 GB.
-- **Devices that are not supported** are errors with their place, as a netlist without them would be wrong.
+- **Devices that are not supported** are errors with their place, as a netlist without them would be wrong. If they are in a cell of their own, such as a pad, [`--black-box`](#cells-as-black-boxes) compares only its pins.
 
 | Process | Devices that are found | Refused |
 | --- | --- | --- |
@@ -184,6 +283,64 @@ Some devices of `gf180mcu` have the same layers in variants of the process that 
 ```sh
 ohmic lvs layout.gds schematic.cdl --process gf180mcu --option mim=2f0 --option mimlevel=m4m5
 ```
+
+### Cells as black boxes
+
+A cell can hold what Ohmic refuses, such as the devices against static discharge in a pad, or come without a schematic. `--black-box` compares only what its pins are connected to. In
+[this chip](../../examples/lvs/pads.gds) an inverter lies between two pads, which have a transistor with an extended drain:
+
+```sh
+ohmic lvs examples/lvs/pads.gds examples/lvs/pads.spice --process sky130 --black-box 'esd_*'
+```
+
+```text
+Layout:    `chip` of examples/lvs/pads.gds
+Schematic: `chip` of examples/lvs/pads.spice
+
+  Device                       Layout  Schematic  Compared  Not compared
+  esd_pad                      2       2          -         -
+  sky130_fd_pr__nfet_01v8      1       1          l w       -
+  sky130_fd_pr__pfet_01v8_hvt  2 -> 1  1          l w       -
+  nets                         6       6
+
+Only the pins and sizes of `esd_pad` were compared.
+
+Not checked:
+  the inside of `esd_pad`
+
+MATCH: 4 devices, 6 nets and 4 pins. Not checked: the inside of `esd_pad`
+```
+
+The option works for `ohmic extract`, too, which writes each black box as a call and an empty `.subckt`. In a file with rules, `.black_box esd_* ram` does the same. Put quotes around a name with `*`, or the shell replaces it.
+
+- **Both sides** are affected: what the schematic has inside of the cell does not count either. If a cell has other pins there than in the layout, that is an error that names them. Pins are compared by name, whatever their order.
+- **The pins** are the texts of the cell itself, as for a whole layout. Texts of cells inside of it, and of the outside over it, give it no pin. A cell without any text on a wire is an error.
+- **A name that fits no cell** is an error, and so is the name of a device of the process. Cells inside of a black box do not count. A name with `*` or `?` is only for cells: `sky130_*` leaves the transistors of SKY130 what they are.
+- **Turned, mirrored and in arrays:** each copy is a device of its own. In the netlist its name has the place of its corner.
+- **A black box cannot hide a mistake outside**, and nothing about its inside is known. A short or a missing via in it stays unseen, so check the cell alone, or trust its maker.
+
+The wires of a black box are still read, as the outside can touch them anywhere. So it makes no difference where a wire reaches a pin, and pads in a ring are connected where they touch. What could make the answer wrong is reported with its place:
+
+| Place | Report |
+| --- | --- |
+| A wire outside reaches one of the black box that has no text | An error, as no pin tells what it is |
+| A shape outside makes a device with one of the black box, or changes, cuts or covers a device or a wire in it, such as polysilicon over its diffusion | An error |
+| A well outside that changes what a contact or a device inside lies in | An error |
+| A device lies over the border of the cell | An error |
+| A pin has several pieces that the cell does not connect, and different nets reach them | An error |
+| The same, and a net reaches only one of them | A warning, as the cell may need all of them |
+| Two black boxes touch, and one has no text there | A warning |
+| A well or the substrate of the cell has no text | A warning, as no pin tells what it must be connected to |
+| A text of the cell is on no wire | A warning |
+
+Metal that crosses above a black box without touching its metal is allowed.
+
+- **Supplies through the substrate:** taps in two pads can connect two grounds, such as `vss` and `iovss`, by thousands of ohms. Nets that only contacts inside of black boxes hold together like this stay apart. The list of what was not checked has
+  them. Contacts outside count as always.
+- **`--strict`** allows black boxes, and refuses all warnings of this table. Pads of IHP SG13G2 have no text for their wells, so a ring of them passes only without `--strict`: then read the warnings.
+- **The schematic** needs a `.subckt` with the names of the pins, which can be empty. Sizes at its call are compared, and a layout has none, so leave them out with `.device NAME kind=cell ignore=SIZE`.
+- **Supplies inside of pads:** in GF180MCU the pad for `DVDD` also has the rail of `VDD`, and that for `DVSS` the rail of `VSS`. In a ring with these pads they are one net, which the CDL of the foundry does not say.
+- **Time and memory** do not get less, as the wires inside are read.
 
 ### Limits of layouts
 
@@ -285,11 +442,13 @@ Another subcircuit without a definition is an error until a file with rules says
 | --- | --- |
 | `.device NAME... kind=KIND` | What a subcircuit or model is: one of the kinds above. The pins are in the usual order, such as drain, gate, source, bulk |
 | `swap=no`, `parallel=no`, `series=yes` | Behind `.device`: whether the two ends can be exchanged, and whether devices are joined. `swap=yes` is an error for a diode, a bipolar transistor and a `cell`, which have no two ends |
+| `.black_box NAME...` | Compare only the pins of these cells, in netlists and [layouts](#cells-as-black-boxes). A name that fits no cell is an error |
 | `.permute NAME PIN PIN...` | Pins of a device or a black box that can be exchanged with each other, see [below](#pins-that-can-be-exchanged) |
 | `compare=w,l`, `ignore=nf` | Behind `.device`: the sizes to compare instead of the usual ones, and sizes to leave out |
 | `.tolerance [NAME...] SIZE=SHARE` | How far a size may be off |
 | `.equal LAYOUT SCHEMATIC` | A device has another name in the layout |
 | `.leave_out NAME...` | Devices that do not count, such as fill cells. `layout=NAME` and `schematic=NAME` leave them out on one side only. The output tells how many |
+| `.supply NET PIN... constant=0` | The net at pins that a [schematic in Verilog](#supplies) does not mention, and the net of its constant 0 or 1. Without `constant=` only the pins |
 | `.scale layout=FACTOR` | What to multiply lengths by, in place of the `.option scale` of the netlist. `schematic=` does it for the other side |
 
 In names `*` stands for any text and `?` for one letter. A later statement wins over an earlier one, but all groups of `.permute` count.
@@ -367,6 +526,26 @@ Netlists:
   168 cases the report is that of the flat circuits and of version 0.5.0. Netgen 1.5 gives the same verdict in 167, and did not end within 4 minutes in one.
 - **Library cells of SKY130:** 200 random circuits of 240 cells each, with the cells that `ohmic extract` found in the layouts against the netlists of the library, half with a mistake. The verdicts are those of Netgen and of
   version 0.5.0. Of the 109 matches, 104 were proven by cells.
+
+Cells of a layout as black boxes:
+
+- **A chip of SG13G2** with a ring of 20 pads and 4 corners of the foundry and two inverters, against a schematic: it matches. With two exchanged wires at pads, a loose one, exchanged supplies, a missing supply, a short of two pads,
+  a pad 3 µm off its place, or a wire over hidden metal of a pad it does not match.
+- **A chip of GF180MCU** with 20 pads and 4 corners, and **a row of 7 pads of SKY130** match, too. Mistakes of the same kinds are found or refused.
+- **Netgen**, given the netlists of `ohmic extract`, has the same verdict wherever there was one. It does not check that these netlists are right.
+- **All cells of a routed block as black boxes,** five blocks in the three processes, each clean and with 60 mistakes in its Verilog: the verdict is that of the whole block in all 305 cases.
+- **Random layouts with two copies of a black box,** 150 000, against the same layouts in full: 73 454 are refused. In 54 304 without a warning about the box, the circuit with the inside put back is that of the full layout. In
+  15 814 with one it only lacks connections, and has no wrong one. The others could not be compared.
+
+Schematics in Verilog:
+
+- **Blocks that OpenROAD routed,** each layout in GDSII against the Verilog that OpenROAD wrote of it with all cells, and the library of the foundry: four in SKY130, two in SG13G2 and one in GF180MCU, with 582 to 71 172 devices. All
+  seven match, with and without supplies in the Verilog. Netgen 1.5, with the circuit that Magic found in the layout, agrees; for GF180MCU its Verilog needs the wells written out. The largest takes 7.7 s and 1.0 GB, from the
+  layout to the verdict, with at most 4 threads.
+- **Mistakes in the Verilog of these blocks:** 163, such as exchanged nets, a missing or a further cell, a cell of another strength, an open pin and a wrong supply. Ohmic and Netgen find all.
+- **Mistakes in three of the layouts:** 72 pieces of wire, vias or cells removed, and bridges put in. Both programs find the same 54. The other 18 match in both: wires and vias with a second way around, and bridges inside one net.
+- **Random hierarchies written in Verilog and in SPICE:** 40 000, about half of them with a difference from the layout. The verdict, the numbers of nets and the devices are the same each time.
+- **Broken files:** of 40 000 cut or changed ones, 38 437 are refused and 1563 can be read. None ends the program.
 
 Only one whole chip has been tried. When a large circuit has one wrong connection, the verdict is right but the list of devices without a partner can be long.
 

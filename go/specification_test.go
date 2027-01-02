@@ -76,8 +76,9 @@ func TestAStoppedCheckKeepsWhatIsFinished(t *testing.T) {
 	long := closing[*Specification](t)(OpenSpecification(t.Context(), path, nil))
 	ctx, cancel = context.WithCancel(t.Context())
 	defer cancel()
-	part, err := long.Verify(ctx, &VerifyOptions{CheckOptions: CheckOptions{Progress: func(done float64) {
-		if done > 0 {
+	// Points are kept in groups, which grow with the threads. A stop in the first one leaves nothing.
+	part, err := long.Verify(ctx, &VerifyOptions{CheckOptions: CheckOptions{Jobs: 1, Progress: func(done float64) {
+		if done > 1e-4 {
 			cancel()
 		}
 	}}})

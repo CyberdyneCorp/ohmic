@@ -247,6 +247,19 @@ void layouts() {
     EXPECT(std::string(moved->json).find("\"layout\":\"wide\"") != std::string::npos);
     EXPECT(moved.messages().size() == moved->warning_count);
 
+    // A library that is not there is an error, so the names reach the library for C.
+    options.libraries = {"nowhere.spice"};
+    EXPECT(thrown([&] { ohmic::compare({.data = text}, {.data = text}, options); }).status() != Status::ok);
+    options.libraries.clear();
+    options.black_boxes = {"nowhere"};
+    EXPECT(thrown([&] { ohmic::compare({.data = text}, {.data = text}, options); }).status() != Status::ok);
+    options.black_boxes.clear();
+    options.rules_text += ".device box kind=cell\n";
+    const std::string boxes = "Boxes\n.subckt top a b\nX1 a b box\n.ends\n";
+    const auto gaps = ohmic::compare({.data = boxes}, {.data = boxes}, options);
+    EXPECT(gaps->not_checked_count == 1);
+    EXPECT(std::string(gaps->not_checked[0]) == "the inside of `box`");
+
     options.rules_text = "nonsense\n";
     const auto wrong = thrown([&] { ohmic::compare({.data = text}, {.data = text}, options); });
     EXPECT(wrong.status() == Status::netlist && !wrong.messages().empty());

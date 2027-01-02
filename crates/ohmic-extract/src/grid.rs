@@ -5,10 +5,10 @@ use rayon::prelude::*;
 use crate::flat::{Flat, Item, Label, Outline, Pen};
 use crate::layout::Point;
 use crate::links::{Area, Box2, Length, Links, Near, Sets, Touch};
-use crate::parts::{Borders, Sort, bits};
+use crate::parts::{Borders, Clash, Look, Sort, bits};
 use crate::problem::Problem;
 use crate::rules::Rules;
-use crate::sweep::{Node, Seam, Swept, sweep};
+use crate::sweep::{Node, Seam, Spot, Swept, sweep};
 
 /// More tiles than this need more memory than they save.
 const MOST_TILES: u64 = 4_000_000;
@@ -36,6 +36,8 @@ pub(crate) struct Plane {
     pub(crate) firm: Sets,
     /// Regions that are connected, of which one at least is a weak wire.
     pub(crate) weak: Vec<[u32; 2]>,
+    /// The same where both belong to a black box alone.
+    pub(crate) boxed_wells: Vec<[u32; 2]>,
     pub(crate) over: Vec<[u32; 2]>,
     pub(crate) touches: Vec<Touch>,
     pub(crate) outlines: Vec<(u32, Length)>,
@@ -45,6 +47,12 @@ pub(crate) struct Plane {
     /// The regions that go on around all that is drawn.
     pub(crate) outside: Vec<u32>,
     pub(crate) problems: Vec<Problem>,
+    /// Places of devices, and whether they belong to a black box.
+    pub(crate) owned: Vec<(u32, bool)>,
+    /// Where a black box does not go together with what is around it.
+    pub(crate) clashes: Vec<(Clash, Point)>,
+    /// For pieces of a black box a place inside them.
+    pub(crate) spots: Vec<(u32, Spot)>,
 }
 
 /// How the plane is divided.
@@ -123,12 +131,12 @@ impl Lists {
 }
 
 impl Plane {
-    pub(crate) fn new(flat: &Flat, rules: &Rules, corners: usize) -> Option<Self> {
+    pub(crate) fn new(flat: &Flat, rules: &Rules, corners: usize, look: Look) -> Option<Self> {
         let (extent, all) = flat.extent()?;
         let grid = Grid::new(extent, all, corners);
         let items: Vec<Item> = flat.items(grid.size);
         let item_tiles = Lists::new(&grid, items.len(), |item| flat.around(&items[item]));
-        let borders = Borders::new(rules);
+        let borders = Borders::new(rules, look);
         let mut labels: Vec<(usize, &Label)> = flat.labels.iter().enumerate().collect();
         labels.sort_by_key(|(_, label)| label.at[1]);
         let label_tiles = Lists::new(&grid, labels.len(), |label| Box2::of(labels[label].1.at));
@@ -138,7 +146,11 @@ impl Plane {
             let draw = |out: &mut dyn FnMut(Outline)| {
                 let mut pen = Pen::default();
                 for &item in item_tiles.of(tile) {
-                    flat.draw(&items[item as usize], place, &mut pen, &mut |outline| out(outline));
+                    flat.draw(&items[item as usize], place, &mut pen, &mut |outline| {
+                        if look != Look::OnlyBoxes || outline.owner != 0 {
+                            out(outline);
+                        }
+                    });
                 }
             };
             sweep(place, draw, &own, rules, &borders)
@@ -166,6 +178,9 @@ struct Stitcher<'a> {
     areas: Vec<(u32, Area)>,
     labels: Vec<(usize, u32)>,
     problems: Vec<Problem>,
+    owned: Vec<(u32, bool)>,
+    clashes: Vec<(Clash, Point)>,
+    spots: Vec<(u32, Spot)>,
     /// How often each rule found something forbidden.
     reported: Vec<usize>,
     /// What lies where nothing is drawn, with its nodes.
@@ -209,6 +224,9 @@ impl<'a> Stitcher<'a> {
             areas: Vec::new(),
             labels: Vec::new(),
             problems: Vec::new(),
+            owned: Vec::new(),
+            clashes: Vec::new(),
+            spots: Vec::new(),
             reported: vec![0; rules.forbidden.len()],
             empty: (sort, own),
             count: 0,
@@ -240,6 +258,8 @@ impl<'a> Stitcher<'a> {
         for pair in tile.links.joined {
             self.join(pair.map(number));
         }
+        let boxed = tile.links.boxed_wells.into_iter().map(|pair| pair.map(number));
+        self.links.boxed_wells.extend(boxed);
         self.links.over.extend(tile.links.over.into_iter().map(|pair| pair.map(number)));
         self.links.touches.extend(tile.links.touches.into_iter().map(|touch| Touch {
             body: number(touch.body),
@@ -252,6 +272,9 @@ impl<'a> Stitcher<'a> {
         self.links.near.extend(near.map(|near| Near { nodes: near.nodes.map(number), ..near }));
         self.areas.extend(tile.areas.into_iter().map(|(node, area)| (number(node), area)));
         self.labels.extend(tile.labels.into_iter().map(|(label, node)| (label, number(node))));
+        self.owned.extend(tile.owned.into_iter().map(|(node, is_box)| (number(node), is_box)));
+        self.clashes.extend(tile.clashes);
+        self.spots.extend(tile.spots.into_iter().map(|(node, spot)| (number(node), spot)));
         self.report(tile.forbidden, tile.twisted);
         tile.seams.iter_mut().for_each(|seam| seam.renumber(|node| *node = number(*node)));
         self.connect(tile.seams);
@@ -334,13 +357,19 @@ impl<'a> Stitcher<'a> {
         self.labels.iter_mut().for_each(|(_, node)| *node = number(*node));
         self.labels.sort_unstable();
         self.labels.dedup();
+        self.owned.iter_mut().for_each(|(node, _)| *node = number(*node));
+        self.spots.iter_mut().for_each(|(node, _)| *node = number(*node));
+        self.spots.sort_unstable_by_key(|&(node, spot)| (node, std::cmp::Reverse(spot)));
+        self.spots.dedup_by_key(|(node, _)| *node);
         let outside = self.empty.1.iter().map(|&node| numbers[node as usize]).collect();
-        let Links { over, touches, outlines, near, .. } = self.links;
+        let Links { boxed_wells, over, touches, outlines, near, .. } = self.links;
         let (areas, labels, problems) = (self.areas, self.labels, self.problems);
+        let (owned, clashes, spots) = (self.owned, self.clashes, self.spots);
         Plane {
             regions,
             firm,
             weak,
+            boxed_wells,
             over,
             touches,
             outlines,
@@ -349,6 +378,9 @@ impl<'a> Stitcher<'a> {
             labels,
             outside,
             problems,
+            owned,
+            clashes,
+            spots,
         }
     }
 }

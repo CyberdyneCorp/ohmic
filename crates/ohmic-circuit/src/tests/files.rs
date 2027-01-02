@@ -38,6 +38,7 @@ impl Folder {
             self.0.join("main.cir"),
             format!("title\n{main}\n").into(),
             &[],
+            &[],
             &LoadContext { dialect, ..LoadContext::default() },
             &mut reports,
         );
@@ -267,4 +268,33 @@ fn models_at_hand_are_read_when_a_netlist_needs_them() {
     assert!(messages.is_empty() && count == 2, "{messages:?}");
     let (messages, _) = with_settings(&folder, &body.replace("m part", "m other"), &context);
     assert!(messages.iter().any(|message| message.code.starts_with("VA")), "{messages:?}");
+}
+
+#[test]
+fn libraries_give_only_their_subcircuits() {
+    let folder = Folder::new(&[]);
+    let file = |name: &str, text: &str| crate::SourceFile {
+        path: folder.path().join(name),
+        text: text.into(),
+    };
+    let first = ".subckt a x y\nR1 x y 1k\n.ends\nX9 p q a\n.macro c x\nR1 x 0 1\n.eom\n";
+    let second = "* title\n.subckt b x y\nX1 x y a\n.ends\n";
+    let libraries = [file("first.cdl", first), file("second.spice", second)];
+    let parsed = Parsed::read_with_libraries(
+        folder.path().join("main.cir"),
+        "title\nX1 1 2 b\n",
+        &libraries,
+        &Changes::default(),
+        &LoadContext::default(),
+    );
+    let found = parsed.diagnostics();
+    assert_eq!(found.iter().map(|found| found.code).collect::<Vec<_>>(), ["W0401"], "{found:?}");
+    let (mut cells, mut elements) = (Vec::new(), 0);
+    for node in &parsed.tree().nodes {
+        match node {
+            ohmic_syntax::Node::Subcircuit(cell) => cells.push(cell.name.text.clone()),
+            _ => elements += 1,
+        }
+    }
+    assert_eq!((cells.join(" "), elements), ("a c b".to_owned(), 1));
 }

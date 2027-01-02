@@ -167,3 +167,64 @@ fn a_rule_lets_pins_of_a_box_change_places() {
     let (code, _, err) = lvs(&[&own, &other, "--rules", &swap]);
     assert!(code == 2 && err.contains("`swap=yes` has no effect"), "{err}");
 }
+
+const VERILOG: &str = "examples/lvs/inverter.v";
+const DRAWN: &str = "examples/lvs/inverter.gds";
+const SUPPLIES: [&str; 2] = ["--rules", "examples/lvs/supplies.rules"];
+
+#[test]
+fn a_schematic_in_verilog_gets_its_cells_from_a_library() {
+    let guide = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/lvs.md");
+    let guide = std::fs::read_to_string(guide).unwrap();
+    let common = [DRAWN, VERILOG, "--process", "sky130", "--strict"];
+    let library = ["--library", "examples/lvs/cells.spice"];
+    let (code, out, err) = lvs(&[&common[..], &library, &SUPPLIES].concat());
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(guide.contains(&format!("```text\n{out}```")), "{out}");
+    let (code, _, err) = lvs(&[&common[..], &SUPPLIES].concat());
+    assert!(code == 2 && err.contains("inverter.v:5:3") && err.contains("--library"), "{err}");
+    let (code, _, err) = lvs(&[&common[..], &library].concat());
+    assert!(code == 2 && err.contains("error[E1611]") && err.contains(".supply"), "{err}");
+    let (code, _, err) = lvs(&[VERILOG, DRAWN, "--process", "sky130"]);
+    assert!(code == 2 && err.contains("Verilog"), "{err}");
+}
+
+#[test]
+fn a_schematic_in_spice_can_have_libraries_too() {
+    let top =
+        file("calls.spice", "* top\n.subckt inverter A Y VDD VSS\nX1 A Y VSS VDD half\n.ends\n");
+    let first = file(
+        "half.spice",
+        "* one\n.subckt half A Y VGND VPWR\nX1 A Y VGND VPWR sky130_inv_2\n.ends\n",
+    );
+    let base = [DRAWN, &top, "--process", "sky130", "--library", &first];
+    let (code, _, err) = lvs(&base);
+    assert!(code == 2 && err.contains("sky130_inv_2"), "{err}");
+    let both = [&base[..], &["--library", "examples/lvs/cells.spice"]].concat();
+    let (code, out, err) = lvs(&both);
+    assert!(code == 0 && out.contains("MATCH: 2 devices"), "{out}{err}");
+    let (code, _, err) = lvs(&[&base[..], &["--library", VERILOG]].concat());
+    assert!(code == 2 && err.contains("Verilog"), "{err}");
+}
+
+#[test]
+fn what_was_not_checked_is_in_every_output() {
+    let layout = file(
+        "gaps.spice",
+        "* a\n.subckt top a b vdd\nX1 a b vdd ram\nX2 a ram2\nX3 b ram3\nX4 a b ram4\n.ends\n",
+    );
+    let rules = ["--rules", &file("gaps.rules", ".device ram ram2 ram3 ram4 kind=cell\n")];
+    let (code, out, _) = lvs(&[&[&layout[..], &layout, "--strict"][..], &rules].concat());
+    assert_eq!(code, 0, "{out}");
+    let verdict = out.lines().last().unwrap();
+    let end =
+        "Not checked: the inside of `ram`; the inside of `ram2`; the inside of `ram3`; and 1 more";
+    assert!(verdict.starts_with("MATCH: ") && verdict.ends_with(end), "{out}");
+    assert!(
+        out.contains("\nNot checked:\n") && out.contains("\n  the inside of `ram4`\n"),
+        "{out}"
+    );
+    let (_, out, _) = lvs(&[&[&layout[..], &layout, "--json"][..], &rules].concat());
+    let out: String = out.split_whitespace().collect();
+    assert!(out.contains(r#""not_checked":["theinsideof`ram`""#), "{out}");
+}

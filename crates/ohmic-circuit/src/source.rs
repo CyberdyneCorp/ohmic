@@ -212,11 +212,12 @@ struct Section {
     body: Range<usize>,
 }
 
-/// Reads `text`, which came from `path`, and everything it includes. `sections` are those of
-/// [`Changes`](crate::Changes::sections).
+/// Reads `text`, which came from `path`, and everything it includes, and then `libraries`. `sections`
+/// are those of [`Changes`](crate::Changes::sections).
 pub(crate) fn read(
     path: PathBuf,
     text: Arc<str>,
+    libraries: &[SourceFile],
     sections: &[(String, String)],
     context: &LoadContext,
     reports: &mut Reports,
@@ -280,6 +281,7 @@ pub(crate) fn read(
         reader.drawing(drawing);
     }
     reader.expand(main, None);
+    libraries.iter().for_each(|library| reader.library(library));
     reader.models_at_hand();
     reader.early_commands();
     reader.sources
@@ -635,13 +637,26 @@ impl Reader<'_> {
         self.expand(target, entry.1);
         self.library = outer;
         if is_whole_library && self.sources.dialect == Dialect::Ltspice {
-            self.drop_loose_elements(start);
+            self.drop_loose_elements(start, ", as in LTspice");
         }
+    }
+
+    /// Adds the subcircuits of a file that the netlist does not name.
+    fn library(&mut self, library: &SourceFile) {
+        let SourceFile { path, text } = library.clone();
+        let identity = self.sources.context.files.locate(&path).unwrap_or_else(|_| path.clone());
+        let file = match self.known.get(&identity) {
+            Some(&known) => known,
+            None => self.add(path, identity, text, false),
+        };
+        let start = self.sources.order.len();
+        self.expand(file, None);
+        self.drop_loose_elements(start, "");
     }
 
     /// `LTspice` takes no elements from the main level of a library. Such ones
     /// often show how to use it.
-    fn drop_loose_elements(&mut self, start: usize) {
+    fn drop_loose_elements(&mut self, start: usize, reason: &str) {
         let contents = &self.sources.contents;
         let mut depth = 0_usize;
         let mut dropped = Vec::new();
@@ -649,8 +664,8 @@ impl Reader<'_> {
         for place in library {
             let card = card(contents, &place);
             match card.keyword().as_str() {
-                ".subckt" => depth += 1,
-                ".ends" => depth = depth.saturating_sub(1),
+                ".subckt" | ".macro" => depth += 1,
+                ".ends" | ".eom" => depth = depth.saturating_sub(1),
                 word if depth == 0 && !word.starts_with('.') => {
                     dropped.push(card.whole());
                     continue;
@@ -661,8 +676,7 @@ impl Reader<'_> {
         }
         if let Some(first) = dropped.first() {
             let message = format!(
-                "the {} elements outside the subcircuits of this library are not read, as in \
-                 LTspice",
+                "the {} elements outside the subcircuits of this library are not read{reason}",
                 dropped.len()
             );
             self.reports.push(Diagnostic::warning(code::SECTIONS_SKIPPED, message, *first));

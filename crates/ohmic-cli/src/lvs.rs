@@ -22,7 +22,8 @@ use crate::failure::{Failure, INVALID, MISSED, SUCCESS};
 pub(crate) struct LvsArgs {
     /// Layout in GDSII or OASIS, or a netlist that a program extracted from one.
     layout: PathBuf,
-    /// Netlist of the schematic, or a schematic of KiCad.
+    /// Netlist of the schematic in SPICE, or in Verilog as place and route writes it, or a schematic
+    /// of KiCad.
     schematic: PathBuf,
     /// Subcircuit to compare, in both netlists. Without it this is the main circuit, or the
     /// only subcircuit that no other one uses.
@@ -37,6 +38,10 @@ pub(crate) struct LvsArgs {
     /// File that says what devices are and how to compare them. Repeat for several files.
     #[arg(short, long, value_name = "FILE")]
     rules: Vec<PathBuf>,
+    /// File with the cells that the schematic uses, in SPICE or CDL. For a netlist in Verilog it can
+    /// also be in Verilog. Repeat for several files.
+    #[arg(short, long, value_name = "FILE")]
+    library: Vec<PathBuf>,
     /// Compare every device of the whole circuit, also in cells that both netlists repeat. The
     /// verdict is the same without this, and comes sooner.
     #[arg(long)]
@@ -65,6 +70,7 @@ impl LvsArgs {
             schematic: file(&self.schematic),
             cells: [cell(&self.layout_cell), cell(&self.schematic_cell)],
             rules: self.rules.iter().map(file).collect(),
+            libraries: self.library.iter().map(file).collect(),
             dialect: self.dialect,
             flat: self.flat,
             process: self.how.process(),
@@ -136,14 +142,16 @@ fn text(args: &LvsArgs, Compared { report, once, .. }: &Compared) -> String {
         let title = format!("Devices of the {side} without a partner");
         section(&mut out, args.limit, &title, lonely);
     }
+    section(&mut out, args.limit, "Not checked", report.not_checked.iter().cloned());
     let devices: usize = report.classes.iter().map(|class| class.devices[0]).sum();
     let _ = match report.verdict {
         Verdict::Match => writeln!(
             out,
-            "MATCH: {}, {} and {}",
+            "MATCH: {}, {} and {}{}",
             counted(devices, "device"),
             counted(report.nets[0], "net"),
-            counted(report.named, "pin")
+            counted(report.named, "pin"),
+            gaps(&report.not_checked)
         ),
         Verdict::Mismatch if report.has_reason() => writeln!(out, "MISMATCH"),
         Verdict::Mismatch => {
@@ -154,6 +162,19 @@ fn text(args: &LvsArgs, Compared { report, once, .. }: &Compared) -> String {
         }
     };
     out
+}
+
+/// The end of the verdict: what it does not cover.
+fn gaps(gaps: &[String]) -> String {
+    /// How many are named. All are in the list above the verdict.
+    const MOST: usize = 3;
+    if gaps.is_empty() {
+        return String::new();
+    }
+    let more = gaps.len().saturating_sub(MOST);
+    let named = gaps[..gaps.len().min(MOST)].join("; ");
+    let rest = if more > 0 { format!("; and {more} more") } else { String::new() };
+    format!(". Not checked: {named}{rest}")
 }
 
 fn repeated(cell: &RepeatedCell) -> String {

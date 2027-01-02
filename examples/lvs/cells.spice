@@ -1,0 +1,5 @@
+* A library with the cell that inverter.v uses. Sizes are in micrometres
+.subckt sky130_inv_2 A Y VGND VPWR
+Xn Y A VGND VGND sky130_fd_pr__nfet_01v8 w=0.65 l=0.15
+Xp Y A VPWR VPWR sky130_fd_pr__pfet_01v8_hvt w=2 l=0.15
+.ends

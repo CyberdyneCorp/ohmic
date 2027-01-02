@@ -29,7 +29,7 @@ fn run(
     let parsed = [parsed(layout), parsed(schematic)];
     let named = |text: &str| text.contains(".subckt top ").then_some("top");
     let cells = [named(layout), named(schematic)];
-    let netlists = [0, 1].map(|side: usize| Netlist { parsed: &parsed[side], cell: cells[side] });
+    let netlists = [0, 1].map(|side: usize| Netlist::new(&parsed[side], cells[side]));
     let flat = compare_flat(netlists, &read);
     assert_eq!(compare_cells(netlists, &read).map(|(report, _)| report), flat);
     let found = hierarchy::compare(netlists, &read, usize::MAX);
@@ -382,7 +382,7 @@ fn many_cells_with_other_parameters_are_told_apart_by_their_sizes() {
         |at: usize| format!("X{at} n{at} n{} v c w={}\n", at + 1, 1.05_f64.powi(at as i32 % 200));
     let circuit = cell + &top("n0 v", &(0..2000).map(call).collect::<String>());
     let parsed = [parsed(&circuit), parsed(&circuit)];
-    let netlists = [0, 1].map(|side: usize| Netlist { parsed: &parsed[side], cell: Some("top") });
+    let netlists = [0, 1].map(|side: usize| Netlist::new(&parsed[side], Some("top")));
     let (report, cells) = compare_cells(netlists, &Rules::default()).unwrap();
     assert_eq!((report.verdict, cells[0].calls), (Verdict::Match, [2000, 2000]));
 }

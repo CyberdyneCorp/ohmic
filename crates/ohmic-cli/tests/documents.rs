@@ -71,6 +71,7 @@ fn documents_about_layouts() {
             schematic,
             cells: [None, None],
             rules: Vec::new(),
+            libraries: Vec::new(),
             dialect: None,
             flat: false,
             process: Process { name: Some("sky130".to_owned()), ..Process::default() },

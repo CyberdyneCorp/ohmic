@@ -2,12 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::circuit::{Circuit, Class};
+use crate::circuit::{Circuit, Class, Net};
 use crate::diagnose::diagnose;
 use crate::graph::{Graph, size_groups, unlike_sizes};
 use crate::partition::Partition;
 use crate::reduce::reduce;
-use crate::report::{ClassReport, DeviceName, PinDifference, Report, SizeDifference, Verdict};
+use crate::report::{
+    ClassReport, DeviceName, PinDifference, Report, SizeDifference, Verdict, WrongNet,
+};
 use crate::search::{Care, Failure, USUAL, is_proof, search};
 
 /// The nets of both circuits that a name ties together.
@@ -21,25 +23,25 @@ pub(crate) struct Pins {
 impl Pins {
     pub(crate) fn new(circuits: [&Circuit; 2]) -> Self {
         let names = circuits.map(|circuit| {
-            let named = circuit.nets.iter().enumerate();
-            named.map(|(at, net)| (pin_name(&net.name), at)).collect::<HashMap<_, _>>()
+            // A net inside can have the name of a pin, which then counts.
+            let named = |is_wanted: bool| {
+                let named = circuit.names().filter(move |(_, net)| is_tied(net) == is_wanted);
+                named.map(move |(at, net)| (pin_name(&net.name), (at, is_wanted)))
+            };
+            named(false).chain(named(true)).collect::<HashMap<_, _>>()
         });
-        let is_tied = |side: usize, net: usize| {
-            let net = &circuits[side].nets[net];
-            net.is_port || net.is_global
-        };
         let mut pins = Self { common: BTreeMap::new(), lonely: [Vec::new(), Vec::new()] };
         for side in [0, 1] {
             let other = 1 - side;
-            for (at, net) in circuits[side].nets.iter().enumerate() {
-                if !is_tied(side, at) {
+            for (at, net) in circuits[side].names() {
+                if !is_tied(net) {
                     continue;
                 }
                 // The main circuit of a netlist has no pins; its nets of these names stand for them.
                 let is_main = circuits[other].name.is_none();
                 let found = names[other].get(&pin_name(&net.name)).copied();
-                match found.filter(|&found| is_main || is_tied(other, found)) {
-                    Some(found) => {
+                match found.filter(|(_, is_tied)| is_main || *is_tied) {
+                    Some((found, _)) => {
                         let nets = if side == 0 { [at, found] } else { [found, at] };
                         pins.common.insert(pin_name(&net.name), nets);
                     }
@@ -51,10 +53,32 @@ impl Pins {
         pins
     }
 
+    /// Pins that are one net on one side and several on the other: shorts of the layout, and opens.
+    /// Without a device at them, nothing else would tell.
+    pub(crate) fn clashes(&self, circuits: [&Circuit; 2]) -> [Vec<WrongNet>; 2] {
+        [0, 1].map(|side: usize| {
+            let mut parts: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+            for nets in self.common.values() {
+                parts.entry(nets[side]).or_default().insert(nets[1 - side]);
+            }
+            let name = |side: usize, net: usize| circuits[side].nets[net].name.clone();
+            let several = parts.into_iter().filter(|(_, parts)| parts.len() > 1);
+            let wrong = several.map(|(net, parts)| WrongNet {
+                net: name(side, net),
+                parts: parts.into_iter().map(|part| name(1 - side, part)).collect(),
+            });
+            wrong.collect()
+        })
+    }
+
     /// The pin of each net of one side, as a number that is the same on both.
     fn numbers(&self, side: usize) -> HashMap<usize, u32> {
         self.common.values().enumerate().map(|(at, nets)| (nets[side], at as u32)).collect()
     }
+}
+
+fn is_tied(net: &Net) -> bool {
+    net.is_port || net.is_global
 }
 
 /// Programs write the wires of a bus as `d[3]` or `d<3>`.
@@ -95,17 +119,20 @@ pub(crate) fn compare(mut circuits: [Circuit; 2]) -> Report {
         wrong_pins: Vec::new(),
         lonely: [Vec::new(), Vec::new()],
         warnings: circuits.map(|circuit| circuit.warnings.clone()),
+        not_checked: Vec::new(),
     };
+    let clashes = pins.clashes(circuits);
+    let is_clear = clashes.iter().all(Vec::is_empty);
     let strict = strictly(circuits, &pins, USUAL);
     report.nets = strict.1;
-    if strict.0.is_ok() && report.pins.is_empty() {
+    if strict.0.is_ok() && report.pins.is_empty() && is_clear {
         report.verdict = Verdict::Match;
         return report;
     }
     match loosely(circuits, &pins) {
         Ok(partners) => {
             differences(circuits, &pins, &partners, &mut report);
-            if report.pins.is_empty() && report.sizes.is_empty() {
+            if report.pins.is_empty() && report.sizes.is_empty() && is_clear {
                 // The strict search gave up, and this one has found a way without a difference.
                 report.verdict = Verdict::Match;
             }
@@ -116,6 +143,11 @@ pub(crate) fn compare(mut circuits: [Circuit; 2]) -> Report {
                 report.verdict = Verdict::Undecided;
             }
         }
+    }
+    for (list, found) in [&mut report.shorts, &mut report.opens].into_iter().zip(clashes) {
+        let new = found.into_iter().filter(|new| list.iter().all(|old| old.net != new.net));
+        let new: Vec<_> = new.collect();
+        list.extend(new);
     }
     report
 }

@@ -66,6 +66,11 @@ impl Box2 {
         Self { low: self.low.map(|value| 2 * value), high: self.high.map(|value| 2 * value) }
     }
 
+    /// Whether a point is inside or on the border.
+    pub(crate) fn holds(self, point: Point) -> bool {
+        (0..2).all(|axis| (self.low[axis]..=self.high[axis]).contains(&point[axis]))
+    }
+
     /// Whether both share more than a border.
     pub(crate) fn meets(self, other: Self) -> bool {
         (0..2).all(|axis| self.low[axis] < other.high[axis] && other.low[axis] < self.high[axis])
@@ -88,6 +93,10 @@ impl Length {
     pub(crate) const fn add(&mut self, other: Self) {
         self.straight += other.straight;
         self.slanted += other.slanted;
+    }
+
+    pub(crate) const fn times(self, factor: i64) -> Self {
+        Self { straight: self.straight * factor, slanted: self.slanted * factor }
     }
 
     /// In units of the layout.
@@ -155,6 +164,8 @@ pub(crate) struct Links {
     pub(crate) same: Vec<[u32; 2]>,
     /// Pieces of different wires that are connected.
     pub(crate) joined: Vec<[u32; 2]>,
+    /// The same between a well and something else, both of a black box alone.
+    pub(crate) boxed_wells: Vec<[u32; 2]>,
     /// Devices, and wires at the same place.
     pub(crate) over: Vec<[u32; 2]>,
     pub(crate) touches: Vec<Touch>,
@@ -169,7 +180,7 @@ impl Links {
     /// Gives every node a new number and drops what is there twice.
     pub(crate) fn renumber(&mut self, mut number: impl FnMut(u32) -> u32) {
         self.same.clear();
-        for pairs in [&mut self.joined, &mut self.over] {
+        for pairs in [&mut self.joined, &mut self.boxed_wells, &mut self.over] {
             pairs.iter_mut().flatten().for_each(|node| *node = number(*node));
             pairs.sort_unstable();
             pairs.dedup();

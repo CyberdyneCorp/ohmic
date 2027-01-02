@@ -1,6 +1,8 @@
 //! Random layouts, checked by a program that is too simple to be wrong: it cuts the plane into
 //! small triangles and floods them.
 
+mod boxes;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use ohmic_base::{Severity, SourceId};

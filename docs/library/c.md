@@ -681,19 +681,21 @@ examples/lvs/inverter_open.spice: mismatch
   only in the schematic: x1
 ```
 
-- The first input is a layout in GDSII or OASIS, for which `process` must be given, or a netlist that a program extracted from one. The second is a netlist or a schematic of KiCad.
+- The first input is a layout in GDSII or OASIS, for which `process` must be given, or a netlist that a program extracted from one. The second is a netlist in SPICE or [Verilog](../guide/lvs.md#schematics-in-verilog), or a schematic of KiCad.
 - Instead of a path, `data` and `data_size` give the content from memory. `cell` names a cell or a subcircuit.
-- `joined`, `choices`, `rules`, `dialect` and `flat` are the options `--join`, `--option`, `--rules`, `--dialect` and `--flat` of the command. `rules_text` takes rules from memory.
+- `joined`, `choices`, `rules`, `libraries`, `dialect` and `flat` are the options `--join`, `--option`, `--rules`, `--library`, `--dialect` and `--flat` of the command. `rules_text` takes rules from memory.
+- `black_boxes` names cells whose inside is not read, as `--black-box` does: [what this means](../guide/lvs.md#cells-as-black-boxes).
 - **A mismatch is no error.** `verdict` is `OHMIC_MATCH`, `OHMIC_MISMATCH`, or `OHMIC_MATCH_UNDECIDED`, which counts as a mismatch. If nothing could be compared, there is an error, and the
   messages say why.
 - `compared_once` names the [cells that were compared once](../guide/lvs.md#cells-that-repeat) for all their calls, and how often each side calls them.
 - **Read the messages after a match, too.** They have everything that is only a warning on the command line, such as a device that is not connected. `warning_count` tells how many there are, and
   `ohmic lvs --strict` refuses a comparison that has any. Those about a layout can have a place in micrometres: `ohmic_messages_position`.
+- Read `not_checked` after a match: it names [what the verdict does not cover](../guide/lvs.md#what-was-not-checked), such as the inside of a black box.
 - Also read `not_compared` of each device class: these sizes are in a netlist, but were not compared.
 - A stop takes effect between the steps: reading, finding the devices, comparing. So it can take a while: finding the 81,205 devices of a
   processor in SKY130 (9 MB of GDSII) takes 3.5 s, in which nothing stops it. There is no result then.
 
-`ohmic_extract` gives the circuit of a layout alone: its nets, pins and devices, and the netlist that `ohmic extract` writes. After `ohmic_compare` of a layout the same is in `extraction`.
+`ohmic_extract` gives the circuit of a layout alone: its nets, pins and devices, and the netlist that `ohmic extract` writes. Its `not_checked` names the black boxes and what could not be told about them. After `ohmic_compare` of a layout the same is in `extraction`.
 
 ## Errors and messages
 

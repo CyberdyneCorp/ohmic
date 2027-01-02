@@ -1,6 +1,7 @@
 //! Which pins of a device can be exchanged.
 
 use crate::circuit::Class;
+use crate::compare::pin_name;
 
 type Group = Vec<usize>;
 
@@ -63,7 +64,18 @@ fn join_ends(class: &mut Class, ends: [usize; 2], found: &mut Vec<Group>) -> Res
 
 /// The pin that a rule means by a name or a number, which begins at 1.
 fn place(class: &Class, drawn: Option<&[String]>, pin: &str) -> Result<usize, String> {
-    let own = |name: &str| class.ports.as_ref()?.iter().position(|port| port == name);
+    let own = |name: &str| {
+        let ports = class.ports.as_ref()?;
+        let is_like = |port: &String| pin_name(port) == pin_name(name);
+        // With several pins like this one, only the name as it is written is clear.
+        let like = || {
+            ports
+                .iter()
+                .position(is_like)
+                .filter(|_| ports.iter().filter(|p| is_like(p)).count() == 1)
+        };
+        ports.iter().position(|port| port == name).or_else(like)
+    };
     let by_name = own(pin).or_else(|| class.traits.kind.pins().iter().position(|&n| n == pin));
     let number = pin.parse::<usize>().ok().and_then(|number| number.checked_sub(1));
     let number = number.filter(|&at| at < class.pins);
