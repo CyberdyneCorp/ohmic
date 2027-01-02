@@ -56,23 +56,24 @@ fn code(page: &str) -> Vec<Code<'_>> {
     found
 }
 
-/// The commands of a piece of code, without comments and variables before them.
-fn commands<'a>(code: &Code<'a>) -> Vec<&'a str> {
-    let is_shell = matches!(code.kind, "" | "sh" | "text");
-    let lines = code.text.lines().filter(|_| is_shell).filter_map(|line| {
-        let line = line.split("  #").next().unwrap_or_default().trim();
-        line.starts_with("ohmic ").then_some(line)
-    });
-    lines.collect()
+/// The commands of a piece of code, without comments and variables before them. One can go on in the next line.
+fn commands(code: &Code<'_>) -> Vec<String> {
+    if !matches!(code.kind, "" | "sh" | "text") {
+        return Vec::new();
+    }
+    let text = code.text.replace("\\\n", " ");
+    let lines = text.lines().map(|line| line.split("  #").next().unwrap_or_default().trim());
+    lines.filter(|line| line.starts_with("ohmic ")).map(str::to_owned).collect()
 }
 
-/// The words of a command. Quotes hold words together.
+/// The words of a command. Quotes of both sorts hold words together.
 fn words(command: &str) -> Vec<String> {
-    let (mut words, mut is_quoted) = (vec![String::new()], false);
+    let (mut words, mut quote) = (vec![String::new()], None);
     for letter in command.chars() {
-        match letter {
-            '"' => is_quoted = !is_quoted,
-            ' ' if !is_quoted => words.push(String::new()),
+        match (letter, quote) {
+            ('"' | '\'', None) => quote = Some(letter),
+            (_, Some(open)) if open == letter => quote = None,
+            (' ', None) => words.push(String::new()),
             _ => words.last_mut().unwrap().push(letter),
         }
     }
@@ -122,7 +123,7 @@ fn commands_and_options_of_the_documentation_exist() {
     for (page, text) in &pages() {
         for code in code(text) {
             for command in commands(&code) {
-                let words = words(command);
+                let words = words(&command);
                 let name = words[1].as_str();
                 count += 1;
                 let Some(options) = known.get(name) else {
@@ -287,7 +288,7 @@ fn commands_of_the_documentation_run() {
         copy(&root().join("examples"), &folder.join("examples"));
         write_files(text, &folder);
         for command in code(text).iter().filter(|code| !code.kind.is_empty()).flat_map(commands) {
-            let words = words(command);
+            let words = words(&command);
             if !can_run(&words, &folder) {
                 continue;
             }
