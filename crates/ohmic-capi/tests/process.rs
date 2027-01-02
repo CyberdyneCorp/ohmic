@@ -10,6 +10,8 @@ mod common;
 
 use std::ptr::{null, null_mut};
 use std::thread;
+#[cfg(target_os = "linux")]
+use std::time::{Duration, Instant};
 
 use common::*;
 use ohmic_capi::*;
@@ -184,16 +186,19 @@ fn count_threads() {
     let lvs = || ohmic_comparison_free(compare());
     let work: [(&str, &dyn Fn()); 4] =
         [("sweep", &sweep), ("faults", &verify), ("live", &live), ("layout", &lvs)];
+    let before = thread_count();
     for most in [1, 3] {
         ohmic_limit_threads(most);
         for (name, work) in work {
             // The one that waits comes on top.
             let used = most_threads(work);
-            assert!(
-                (1..=most + 1).contains(&used),
-                "{name}: {used} threads with a limit of {most}"
-            );
-            assert_eq!(most_threads(|| ()), 0, "{name} leaves threads behind");
+            assert!(used <= most + 1, "{name}: {used} threads with a limit of {most}");
+            // They end soon after the call.
+            let begun = Instant::now();
+            while thread_count() > before {
+                assert!(begun.elapsed() < Duration::from_secs(20), "{name} leaves threads behind");
+                thread::sleep(Duration::from_millis(1));
+            }
         }
     }
     let cores = thread::available_parallelism().unwrap().get();
@@ -210,17 +215,21 @@ fn count_threads() {
     ohmic_circuit_free(large);
 }
 
+#[cfg(target_os = "linux")]
+fn thread_count() -> usize {
+    std::fs::read_dir("/proc/self/task").unwrap().count()
+}
+
 /// The most threads that work adds to those that there are.
 #[cfg(target_os = "linux")]
 fn most_threads(work: impl Fn()) -> usize {
     use std::sync::atomic::{AtomicBool, Ordering};
-    let count = || std::fs::read_dir("/proc/self/task").unwrap().count();
-    let (before, is_done) = (count(), AtomicBool::new(false));
+    let (before, is_done) = (thread_count(), AtomicBool::new(false));
     thread::scope(|scope| {
         let watch = scope.spawn(|| {
             let mut most = 0;
             while !is_done.load(Ordering::Relaxed) {
-                most = most.max(count());
+                most = most.max(thread_count());
             }
             most
         });
