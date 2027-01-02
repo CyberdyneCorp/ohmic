@@ -266,24 +266,32 @@ fn the_static_library_works() {
     }
 }
 
-#[test]
-fn pkg_config_finds_the_library() {
+/// Compiles the first example with the flags of pkg-config, and runs it.
+fn with_pkg_config(package: &str, more: &[String]) {
     if !has("pkg-config") || !has("cc") {
         return;
     }
-    let libraries = libraries();
     let flags = output(
         Command::new("pkg-config")
             .env("PKG_CONFIG_PATH", format!("{HERE}/pkgconfig"))
-            .arg(format!("--define-variable=libdir={}", libraries.display()))
-            .args(["--cflags", "--libs", "ohmic"]),
+            .arg(format!("--define-variable=libdir={}", libraries().display()))
+            .args(["--cflags", "--libs", package]),
     );
-    let program = folder("pkg-config").join("rc_filter");
+    let program = folder(&format!("pkg-config-{package}")).join("rc_filter");
     let mut command = Command::new("cc");
     command.arg(format!("{HERE}/examples/rc_filter.c")).arg("-o").arg(&program);
-    command.args(flags.split_whitespace()).arg("-lm");
-    output(command.arg(format!("-Wl,-rpath,{}", libraries.display())));
+    output(command.args(flags.split_whitespace()).args(more));
     assert_eq!(output(&mut Command::new(program)), in_the_guide("rc_filter.c").1);
+}
+
+#[test]
+fn pkg_config_finds_the_library() {
+    with_pkg_config("ohmic", &["-lm".into(), format!("-Wl,-rpath,{}", libraries().display())]);
+}
+
+#[test]
+fn pkg_config_finds_the_static_library() {
+    with_pkg_config("ohmic-static", &[]);
 }
 
 #[test]

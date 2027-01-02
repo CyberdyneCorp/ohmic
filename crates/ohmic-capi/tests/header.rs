@@ -260,8 +260,10 @@ fn versions_agree() {
     assert!(header.contains(&version), "set OHMIC_VERSION in ohmic.h");
     let abi = format!("#define OHMIC_ABI_VERSION {}\n", ohmic_capi::ohmic_abi_version());
     assert!(header.contains(&abi), "set OHMIC_ABI_VERSION in ohmic.h");
-    let package = read("pkgconfig/ohmic.pc");
-    assert!(package.contains(&format!("\nVersion: {}\n", env!("CARGO_PKG_VERSION"))), "ohmic.pc");
+    for name in ["ohmic.pc", "ohmic-static.pc"] {
+        let package = read(&format!("pkgconfig/{name}"));
+        assert!(package.contains(&format!("\nVersion: {}\n", env!("CARGO_PKG_VERSION"))), "{name}");
+    }
     let config = read("cmake/ohmic-config-version.cmake");
     let version = format!("set(PACKAGE_VERSION \"{}\")\n", env!("CARGO_PKG_VERSION"));
     assert!(config.contains(&version), "ohmic-config-version.cmake");

@@ -46,7 +46,7 @@ export PKG_CONFIG_PATH=/path/to/ohmic/crates/ohmic-capi/pkgconfig
 cc program.c -o program $(pkg-config --cflags --libs ohmic) -lm
 ```
 
-As with a plain compiler, the program also has to find the library when it runs.
+As with a plain compiler, the program also has to find the library when it runs. The package `ohmic-static` in the same folder names the static library instead, which becomes a part of the program.
 
 ## A first program
 
