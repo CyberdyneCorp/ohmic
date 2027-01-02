@@ -232,7 +232,7 @@ eprint da
 chapter = "9"
 title = "Verilog-A"
 entries = [
-  { name = "`.osdi`, `pre_osdi`", what = "Loads a model that OpenVAF has compiled", verdict = "left out", why = "It is machine code. `.hdl` reads the source of the model", ohmic = "hdl", deck = '''
+  { name = "`.osdi`, `pre_osdi`", what = "Loads a model that OpenVAF has compiled", verdict = "different", why = "It is machine code. Ohmic reads the Verilog-A source with the same name beside it or in a folder `verilog-a` of the kit, and warns if there is none", ohmic = "none.va", deck = '''
 v1 a 0 1
 r1 a 0 1k
 .control

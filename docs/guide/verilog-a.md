@@ -498,5 +498,58 @@ published models on. The times contain the start of the program and the compilat
 
 ## Compiled models
 
-`.osdi` and `.pre_osdi` of ngspice load models that OpenVAF has compiled to machine code. Ohmic refuses them, because
-such a file could do anything on your computer. Give the source of the model with `.hdl` instead.
+ngspice loads models that OpenVAF has compiled to machine code, from files that end in `.osdi`. Ohmic never opens such a file, because it could do anything on your computer. In its place it reads
+the source of the model, a file with the same name that ends in `.va`. So a netlist for ngspice runs as it is, if the source is at hand:
+
+```spice
+A transistor of IHP SG13G2, as written for ngspice
+.lib "/pdk/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
+X1 d g 0 0 sg13_lv_nmos w=1u l=0.13u
+Vd d 0 1.2
+Vg g 0 1.2
+.control
+pre_osdi /pdk/ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi
+op
+print i(vd)
+.endc
+.end
+```
+
+```text
+note: the Verilog-A source `/pdk/ihp-sg13g2/libs.tech/verilog-a/psp103/psp103.va` gives the model `psp103va`
+```
+
+One rule holds for all the ways to name a compiled model:
+
+| Where | Form |
+| --- | --- |
+| In `.control`, also of an included file | `pre_osdi file.osdi`, `osdi file.osdi`, with one file or several |
+| In the netlist | `.osdi file.osdi`, `.pre_osdi file.osdi` |
+| In [`.spiceinit`](schematics.md#design-kits), which only the program `ohmic` reads | `osdi file.osdi`, `pre_osdi file.osdi` |
+
+**Where the source is looked for.** For `psp103.osdi` it is a file `psp103.va`
+
+- beside the compiled file, or
+- in a folder `verilog-a`, or in a folder directly in that one, such as `verilog-a/psp103`. The folder `verilog-a` is beside the compiled file or in one of the four folders above.
+
+The compiled file itself need not exist. A relative name starts at the file that has the command, then at the netlist, then at the current folder. `$NAME`, `${NAME}` and `{$NAME}` stand for
+variables of the environment, but not for those that a script sets.
+
+**The source must belong to the compiled file.** Ohmic cannot see whether it does. With a source of another version, or one that was changed after it was compiled, the results differ from those of ngspice, and no message
+says so. The note names the file that was read, so look there first if results differ.
+
+What can go wrong:
+
+| Case | What happens |
+| --- | --- |
+| No source | The warning `W0404` with the places that were searched. The netlist still runs if it does not use the model. If it does, there is an error at the model or the `N` element, too |
+| Several files with that name | The warning `W0404` names them, and none is read. Choose one with `.hdl` |
+| The source has a mistake | An error that shows the line in the source, if the netlist uses the model. Otherwise it is not compiled |
+| `.hdl` already reads a file with that name | That one counts, without a message |
+
+- The models are known from the start, also if the command is the last one of the script, or inside an `if`. ngspice needs `pre_osdi` for that, as `osdi` comes too late for the netlist itself.
+- `.osdi` and `.pre_osdi` are statements of other programs; ngspice 47 itself knows only the commands.
+- A source is found only under the name of the compiled file. Where a kit gave it another name, use `.hdl`.
+- On the [server](server.md#what-a-netlist-may-do) and in the [browser](browser.md) the sources are looked for only among the files that a netlist may read there. Both refuse scripts, so write `.osdi` there.
+
+[Process design kits](pdk.md#ihp-sg13g2) says how closely such netlists for IHP SG13G2 agree with ngspice 47.

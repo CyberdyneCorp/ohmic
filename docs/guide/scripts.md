@@ -84,6 +84,9 @@ in the folders of the list `sourcepath`, too.
 `circbyline` takes a netlist line by line, with the values of variables in it. The first line is the title, and
 `.end` completes the circuit. The newest circuit has the number 1, as in the list of `setcirc`.
 
+`pre_osdi file.osdi` and `osdi file.osdi` load no compiled model: Ohmic reads [its Verilog-A source](verilog-a.md#compiled-models) in its place. That happens before the script runs, so the order of the commands does not
+matter. They also count for the netlists that `source` loads after them.
+
 ## Stopping a transient analysis
 
 `stop when time = 1m` and `stop when v(out) > 2` make the next `tran` or `run` pause there, and `stop after 500` after so many

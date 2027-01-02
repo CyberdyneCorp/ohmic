@@ -13,8 +13,8 @@ These are errors that name the statement, unless noted.
   `model=1` of `mlin`, `model=2` and `3` of `cpmlin` and `msopen_model=2`, which have no published meaning there.
   `xfer` works in every analysis but `.tran` and periodic steady states.
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
-- `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
-  the same `N` elements.
+- Compiled models without their source. For `osdi` and `pre_osdi` Ohmic reads the [Verilog-A source](verilog-a.md#compiled-models) with the same name in a folder of the kit, and a note says which file that was.
+  It never loads the compiled file. If there is no source, a warning says where it was looked for. A source of another version than the compiled file gives other results without a message.
 - The MOSFET levels 60, SOI3, which is left out for its licence, and 73 with a `version` of 1.x. HiSIM_HV 1.2.4 has other terms than HiSIM2, among them duties
   on export and patents. Newer versions of BSIMSOI and
   [other open models](verilog-a.md#open-models-of-the-compact-model-coalition) run from their Verilog-A source. In the other direction, ngspice has neither the

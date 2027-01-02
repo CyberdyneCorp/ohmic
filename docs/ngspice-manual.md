@@ -12,11 +12,11 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 540 |
+| same | Both programs give the same results | 541 |
 | better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 41 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 47 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 17 |
-| left out | The same, on purpose | 58 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 49 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 16 |
+| left out | The same, on purpose | 56 |
 | all | | 703 |
 
 ## The netlist
@@ -496,7 +496,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Chapter | Item | What it does | Ohmic | Remark |
 | --- | --- | --- | --- | --- |
-| 9 | `.osdi`, `pre_osdi` | Loads a model that OpenVAF has compiled | left out | It is machine code. `.hdl` reads the source of the model |
+| 9 | `.osdi`, `pre_osdi` | Loads a model that OpenVAF has compiled | different | It is machine code. Ohmic reads the Verilog-A source with the same name beside it or in a folder `verilog-a` of the kit, and warns if there is none |
 | 9 | `N` | An element with such a model | better | Ohmic compiles the source itself |
 
 ## Digital devices of PSpice
@@ -761,7 +761,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.53 | `op` | Operating point | same |  |
 | 13.5.54 | `option` | Options | same |  |
 | 13.5.56 | `pre_` before a command | Before the netlist is read | same |  |
-| 13.5.57 | `pre_osdi osdi` | Compiled Verilog-A | left out | An error; Ohmic compiles the Verilog-A source itself and runs no compiled code of others |
+| 13.5.57 | `pre_osdi osdi` | Compiled Verilog-A | different | Ohmic reads the Verilog-A source with the same name and runs no compiled code of others. Without a source there is a warning |
 | 13.5.58 | `print` | Prints | same |  |
 | 13.5.58 | `print line`, `print col` | Side by side or below each other | same |  |
 | 13.5.59 | `psd` | Power density | different | The density of Ohmic is that of a unit of frequency and adds up to the mean square |

@@ -3,6 +3,30 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+Netlists for ngspice that load compiled models run unchanged if the kit has the Verilog-A sources. Ohmic still loads no compiled model.
+
+### Added
+
+- `osdi` and `pre_osdi` in a script, `.osdi` and `.pre_osdi` in a netlist and `osdi` in `.spiceinit` all read the Verilog-A source of the same name, beside the compiled file or in a folder `verilog-a` of the kit, if the netlist uses
+  the model. A note says which file it was. A missing source, or several that fit, give the warning `W0404` with the places that were searched. A source of another version than the compiled file gives other results without a
+  message. See [the guide](docs/guide/verilog-a.md#compiled-models).
+- This works in all commands, in the terminal interface, in Rust and Python, and with `.osdi` on the server and in the browser, which look only among the files that a netlist may read there.
+- `ohmic tui` reads the `.spiceinit` beside the netlist, and `$NAME` in the names of files, as `ohmic run` does. Python now replaces `$NAME`, too.
+- Python has `Circuit.notes`. Rust has `Loaded::notes`, `Messages::notes`, `NetlistFiles::folders_in`, `compiled_models` and `source_of`.
+
+### Changed
+
+- `.osdi` in a netlist was an error, and is none if the model has a source or is not used.
+- A source that lies in a folder above the compiled file, and not in one named `verilog-a`, is no longer taken for `osdi` in `.spiceinit`. The guide never promised it.
+- For programs in Rust: `Loaded` and `Messages` have the new field `notes`.
+
+### Validation
+
+- 18 devices of IHP SG13G2, in netlists with `pre_osdi` and the files of the kit, give the same currents in ngspice 47 with the compiled models, except for the known difference of its bipolar transistors in `.ac`. Five netlists that others published,
+  up to a phase-locked loop, run unchanged.
+
 ## 0.5.0
 
 Two questions about the parts of a circuit: which one matters most, and what if one fails? It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not been
