@@ -683,9 +683,10 @@ examples/lvs/inverter_open.spice: mismatch
 
 - The first input is a layout in GDSII or OASIS, for which `process` must be given, or a netlist that a program extracted from one. The second is a netlist or a schematic of KiCad.
 - Instead of a path, `data` and `data_size` give the content from memory. `cell` names a cell or a subcircuit.
-- `joined`, `choices`, `rules` and `dialect` are the options `--join`, `--option`, `--rules` and `--dialect` of the command. `rules_text` takes rules from memory.
+- `joined`, `choices`, `rules`, `dialect` and `flat` are the options `--join`, `--option`, `--rules`, `--dialect` and `--flat` of the command. `rules_text` takes rules from memory.
 - **A mismatch is no error.** `verdict` is `OHMIC_MATCH`, `OHMIC_MISMATCH`, or `OHMIC_MATCH_UNDECIDED`, which counts as a mismatch. If nothing could be compared, there is an error, and the
   messages say why.
+- `compared_once` names the [cells that were compared once](../guide/lvs.md#cells-that-repeat) for all their calls, and how often each side calls them.
 - **Read the messages after a match, too.** They have everything that is only a warning on the command line, such as a device that is not connected. `warning_count` tells how many there are, and
   `ohmic lvs --strict` refuses a comparison that has any. Those about a layout can have a place in micrometres: `ohmic_messages_position`.
 - Also read `not_compared` of each device class: these sizes are in a netlist, but were not compared.

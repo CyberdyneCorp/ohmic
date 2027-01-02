@@ -2,10 +2,13 @@ package ohmic
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -346,6 +349,9 @@ func comparisonOf(found *Comparison) object {
 				"compared": texts(one.Compared), "not_compared": texts(one.NotCompared), "only_pins": one.OnlyPins,
 			}
 		}),
+		"compared_once": list(found.ComparedOnce, func(one RepeatedCell) any {
+			return object{"name": one.Name, "calls": sides(one.Calls, amount)}
+		}),
 		"sizes": list(found.Sizes, func(one SizeDifference) any {
 			values := object{}
 			for side, name := range []string{"layout", "schematic"} {
@@ -454,6 +460,39 @@ func TestAllSortsOfDifferences(t *testing.T) {
 	}
 	if len(seen) != 8 {
 		t.Errorf("the netlists only show %v", seen)
+	}
+}
+
+func TestRepeatedCells(t *testing.T) {
+	circuit := func(net string) Input {
+		var text strings.Builder
+		text.WriteString("Cells\n.subckt blk a y v\n")
+		last := "a"
+		for at := range 10 {
+			next := net + strconv.Itoa(at)
+			if at == 9 {
+				next = "y"
+			}
+			fmt.Fprintf(&text, "M%d %s %s v v nch w=2u l=1u\n", at, next, last)
+			last = next
+		}
+		text.WriteString(".ends\n.subckt top n0 n20\n")
+		for at := range 20 {
+			fmt.Fprintf(&text, "X%d n%d n%d 0 blk\n", at, at, at+1)
+		}
+		text.WriteString(".ends\n")
+		return Input{Path: net + ".spice", Data: []byte(text.String())}
+	}
+	for _, flat := range []bool{false, true} {
+		found := must[*Comparison](t)(Compare(t.Context(), circuit("z"), circuit("m"), &LayoutOptions{Flat: flat}))
+		sameComparison(t, found)
+		expected := []RepeatedCell{{"blk", [2]int{20, 20}}}
+		if flat {
+			expected = nil
+		}
+		if found.Verdict != Matches || found.Classes[0].Devices[0] != 200 || !slices.Equal(found.ComparedOnce, expected) {
+			t.Errorf("found %+v", found)
+		}
 	}
 }
 

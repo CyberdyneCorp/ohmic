@@ -30,6 +30,7 @@ pub(crate) struct Ways {
     pub(crate) rules: Vec<PathBuf>,
     pub(crate) rules_text: Option<String>,
     pub(crate) dialect: Option<String>,
+    pub(crate) flat: bool,
     pub(crate) watch: Watch,
 }
 
@@ -57,14 +58,14 @@ pub(crate) fn compare(
         cells: [layout.cell, schematic.cell],
         rules,
         dialect: dialect.map_err(Failure::argument)?,
+        flat: ways.flat,
         process: ways.process,
-        // As for circuits, the environment of the program changes nothing.
         variable: of_environment,
     };
     let (found, messages) = watched(&ways.watch, |watch| lvs::compared(&job, watch))?;
     Ok(made(found, messages, |found, messages| {
         let files = [&*job.layout.path, &*job.schematic.path];
-        let json = lvs::json(files, &found.report);
+        let json = lvs::json(files, &found);
         Document::new(None, messages.to_vec(), |arena| {
             trees::comparison(arena, &found, messages, &json)
         })
@@ -73,8 +74,9 @@ pub(crate) fn compare(
 
 /// Finds the circuit of a layout.
 pub(crate) fn extract(layout: &Given, ways: &Ways) -> Outcome<Made<OhmicExtractionData>> {
-    if !ways.rules.is_empty() || ways.rules_text.is_some() || ways.dialect.is_some() {
-        let message = "rules and a dialect are for a comparison, and not for a layout alone";
+    if !ways.rules.is_empty() || ways.rules_text.is_some() || ways.dialect.is_some() || ways.flat {
+        let message =
+            "rules, a dialect and `flat` are for a comparison, and not for a layout alone";
         return Err(Failure::argument(message));
     }
     let (cell, process) = (layout.cell.as_deref(), &ways.process);

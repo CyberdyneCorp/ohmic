@@ -547,6 +547,9 @@ pub(crate) fn comparison(
         });
     let (layout, in_layout) = arena.records(report.lonely(Side::Layout), lonely);
     let (schematic, in_schematic) = arena.records(report.lonely(Side::Schematic), lonely);
+    let (compared_once, compared_once_count) = arena.records(&from.once, |arena, cell| {
+        OhmicRepeatedCell { name: arena.text(&cell.name), calls: cell.calls }
+    });
     let warnings = messages.iter().filter(|found| found.severity == Severity::Warning);
     let extraction = from.extracted.as_ref().map_or(std::ptr::null(), |found| {
         let found = self::extraction(arena, found);
@@ -576,6 +579,8 @@ pub(crate) fn comparison(
         lonely_in_layout_count: in_layout,
         lonely_in_schematic: schematic,
         lonely_in_schematic_count: in_schematic,
+        compared_once,
+        compared_once_count,
     }
 }
 

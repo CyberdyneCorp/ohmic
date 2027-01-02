@@ -280,6 +280,8 @@ pub struct OhmicLayoutOptions {
     pub user: *mut c_void,
     /// Ends the work.
     pub stop: *const OhmicStop,
+    /// Whether to compare every device of the whole circuit.
+    pub flat: i32,
 }
 
 /// A struct of the caller that begins with its size, and may get more members at its end.
@@ -602,7 +604,7 @@ records! {
     OhmicMissedLimit OhmicOverload OhmicFault OhmicFaultReportData
     OhmicExtractedDevice OhmicExtractionData
     OhmicDeviceClass OhmicSizeDifference OhmicPinDifference OhmicWrongNet OhmicWrongPin
-    OhmicLonelyDevice OhmicComparisonData
+    OhmicLonelyDevice OhmicRepeatedCell OhmicComparisonData
 }
 
 /// Keeps what records point to. Everything stays at its place, and unchanged, until this is dropped.

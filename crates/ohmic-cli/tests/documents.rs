@@ -72,13 +72,14 @@ fn documents_about_layouts() {
             cells: [None, None],
             rules: Vec::new(),
             dialect: None,
+            flat: false,
             process: Process { name: Some("sky130".to_owned()), ..Process::default() },
             variable: |_| None,
         };
         let cancel = CancelToken::default();
         let (progress, tell) = (&mut |_: f64| (), &mut |_: Note<'_>| ());
         let found = lvs::compared(&job, &mut Watch { cancel: &cancel, progress, tell }).unwrap();
-        let expected = lvs::json(paths.each_ref().map(Path::new), &found.report);
+        let expected = lvs::json(paths.each_ref().map(Path::new), &found);
         let arguments = ["lvs", "--json", "--process", "sky130", &paths[0], &paths[1]];
         assert_eq!(program(&arguments), format!("{expected}\n"), "{name}");
     }
