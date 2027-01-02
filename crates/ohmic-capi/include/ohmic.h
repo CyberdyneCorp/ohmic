@@ -76,7 +76,7 @@ extern "C" {
 #endif
 
 /* The version of this file. ohmic_version() has that of the library. */
-#define OHMIC_VERSION "0.5.0"
+#define OHMIC_VERSION "0.6.0"
 
 /*
  * The number of the interface between compiled programs and the library. Compare it with
@@ -145,7 +145,7 @@ typedef struct ohmic_extraction ohmic_extraction;
 /* The number to compare with OHMIC_ABI_VERSION. */
 uint32_t ohmic_abi_version(void);
 
-/* The version of the library, such as "0.5.0". */
+/* The version of the library, such as "0.6.0". */
 const char *ohmic_version(void);
 
 /*

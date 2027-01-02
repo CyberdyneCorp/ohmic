@@ -133,11 +133,11 @@ dependencies = [
 
 [[package]]
 name = "ohmic-base"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "ohmic-bsim"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
  "ohmic-device",
@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-circuit"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-device"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-engine"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -187,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-event"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-hicum"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
  "ohmic-device",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-hisim"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
  "ohmic-device",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-ibis"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-kicad"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
  "serde_json",
@@ -234,14 +234,14 @@ dependencies = [
 
 [[package]]
 name = "ohmic-linalg"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
 ]
 
 [[package]]
 name = "ohmic-measure"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
  "ohmic-results",
@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-models"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -259,14 +259,14 @@ dependencies = [
 
 [[package]]
 name = "ohmic-parasitics"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
 ]
 
 [[package]]
 name = "ohmic-python"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "numpy",
  "ohmic-base",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-results"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-rf"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-session"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-syntax"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-tcad"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
  "ohmic-device",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-verilog"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ohmic-base",
  "ohmic-veriloga",
@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "ohmic-veriloga"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "num-complex",
  "ohmic-base",

@@ -605,7 +605,7 @@ not edit the same files.
 | Mixed-signal, scripts, Verilog-A, Verilog | `event`, `control`, `veriloga`, `verilog` | M3 to M8 |
 | Steady states | `rf` | M4 to M7 |
 | Python package | `python` | M4 |
-| Go package | `go` | after 0.5.0 |
+| Go package | `go` | 0.6.0 |
 
 ## Testing
 

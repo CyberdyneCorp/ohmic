@@ -32,7 +32,7 @@ c++ -std=c++20 -Icrates/ohmic-capi/include program.cpp -o program -Ltarget/relea
 ### With CMake
 
 ```cmake
-find_package(ohmic 0.5 CONFIG REQUIRED PATHS /path/to/ohmic/crates/ohmic-capi/cmake)
+find_package(ohmic 0.6 CONFIG REQUIRED PATHS /path/to/ohmic/crates/ohmic-capi/cmake)
 target_link_libraries(program PRIVATE ohmic::ohmic)
 ```
 

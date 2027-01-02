@@ -135,7 +135,7 @@ var checkLibrary = sync.OnceValue(func() error {
 	return nil
 })
 
-// Version is that of the library, such as "0.5.0".
+// Version is that of the library, such as "0.6.0".
 func Version() string {
 	return C.GoString(C.ohmic_version())
 }
