@@ -151,7 +151,7 @@ impl Circuit {
             was_random: false,
             changes: Changes::default(),
             context: again(&loaded.context, loaded.dialect),
-            kept: Arc::new(KeptFiles::new(&loaded.sources, Arc::clone(&loaded.context.files))),
+            kept: Arc::new(KeptFiles::new(loaded)),
             texts: Texts::default(),
             settings: Vec::new(),
             edits: 0,

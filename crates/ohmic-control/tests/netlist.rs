@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ohmic_base::CancelToken;
 use ohmic_control::{
-    Console, Ending, Interpreter, NetlistSimulator, Permissions, Report, Script, Simulator,
-    WriteAccess, script_lines,
+    Console, Ending, Interpreter, Line, NetlistSimulator, Permissions, Place, Report, Script,
+    Simulator, WriteAccess, script_lines,
 };
 use ohmic_session::{LoadContext, Loaded, NetlistFiles, Session};
 
@@ -126,6 +126,45 @@ fn a_reset_reads_no_file_again() {
     assert_eq!(values, ["0.5", "0.5", "0.75"]);
     // At the start, and for `source`.
     assert_eq!(files.0.load(Ordering::Relaxed), 2);
+}
+
+/// Also if a file is gone, and for models in Verilog-A however often they change. Data are read again.
+#[test]
+fn a_reset_keeps_files_that_are_removed_or_changed() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("control_kept");
+    std::fs::create_dir_all(&folder).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+    let model = |ohms: u32| {
+        format!(
+            "`include \"disciplines.vams\"\nmodule part(p, n); inout p, n; electrical p, n;\n\
+             analog I(p, n) <+ V(p, n) / {ohms}; endmodule\n"
+        )
+    };
+    write("vals.inc", ".param r=2\n");
+    write("part.va", &model(1));
+    write("bits", "0 1s\n");
+    let circuit = "kept\n.include vals.inc\n.hdl part.va\n.model m part\nV1 a 0 1\n\
+                   R1 a 0 {r}\nN1 a 0 m\nA1 [d] s\n.model s d_source(input_file=bits)\n";
+    let path = folder.join("main.cir");
+    let (_, loaded) = Session::parse_in(path, circuit.to_owned(), &[], LoadContext::default());
+    let cancel = CancelToken::default();
+    let mut simulator = NetlistSimulator::new(&loaded, &[], &cancel);
+    let mut shown = Shown::default();
+    let mut interpreter = Interpreter::new(&mut simulator, &mut shown, &cancel, anywhere());
+    std::fs::remove_file(folder.join("vals.inc")).unwrap();
+    for ohms in 2..6 {
+        write("part.va", &model(ohms));
+        write("bits", if ohms < 5 { "0 1s\n" } else { "0 0s\n" });
+        let round = "reset\ntran 1u 2u\necho = $&i(v1)[1] $&d[1]".lines().enumerate();
+        let line = |(at, text): (usize, &str)| Line {
+            place: Place { file: "test".into(), line: at },
+            text: text.to_owned(),
+        };
+        interpreter.run(&Script::parse(&round.map(line).collect::<Vec<_>>()));
+    }
+    assert_eq!(shown.errors, [""; 0]);
+    let values: Vec<&str> = shown.out.lines().filter(|line| line.starts_with('=')).collect();
+    assert_eq!(values, ["= -1.5 1", "= -1.5 1", "= -1.5 1", "= -1.5 0"]);
 }
 
 /// A netlist may ask for a transient analysis in its script only.

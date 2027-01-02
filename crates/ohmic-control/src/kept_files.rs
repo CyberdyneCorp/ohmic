@@ -5,29 +5,39 @@ use std::io::Result;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_session::{NetlistFiles, SourceFile};
+use ohmic_session::{Loaded, NetlistFiles};
 
-/// Gives the texts of a netlist again, also if somebody has changed the files, as ngspice does.
-/// What is no text of the netlist, such as the data of a digital source, comes from `others`.
+/// Gives the texts of a netlist again, also if somebody has changed or removed the files, as ngspice
+/// does. What is no text of the netlist, such as the data of a digital source, comes from `others`.
 #[derive(Debug)]
 pub(crate) struct KeptFiles {
+    /// What identified a file, by its path.
+    places: HashMap<PathBuf, PathBuf>,
     texts: HashMap<PathBuf, Arc<str>>,
     others: Arc<dyn NetlistFiles>,
 }
 
 impl KeptFiles {
-    pub(crate) fn new(sources: &[SourceFile], others: Arc<dyn NetlistFiles>) -> Self {
+    /// Keeps the files of a netlist that was just read.
+    pub(crate) fn new(loaded: &Loaded) -> Self {
+        let others = Arc::clone(&loaded.context.files);
+        let (mut places, mut texts) = (HashMap::new(), HashMap::new());
         // The first is the netlist itself, which is not read from a file again.
-        let texts = sources.iter().skip(1).filter_map(|source| {
-            Some((others.locate(&source.path).ok()?, Arc::clone(&source.text)))
-        });
-        Self { texts: texts.collect(), others }
+        let sources = loaded.sources.iter().skip(1);
+        let sources = sources.map(|source| (source.path.clone(), Arc::clone(&source.text)));
+        for (path, text) in loaded.context.models.texts().into_iter().chain(sources) {
+            if let Ok(place) = others.locate(&path) {
+                texts.insert(place.clone(), text);
+                places.insert(path, place);
+            }
+        }
+        Self { places, texts, others }
     }
 }
 
 impl NetlistFiles for KeptFiles {
     fn locate(&self, path: &Path) -> Result<PathBuf> {
-        self.others.locate(path)
+        self.places.get(path).map_or_else(|| self.others.locate(path), |place| Ok(place.clone()))
     }
 
     fn locate_any_case(&self, path: &Path) -> Option<PathBuf> {
