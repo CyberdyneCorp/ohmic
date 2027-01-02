@@ -7,6 +7,7 @@
 //! known, and is an error, as nothing would compare it.
 
 mod connect;
+mod hidden;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -15,6 +16,7 @@ use ohmic_base::fits;
 use crate::flat::{Flat, Label, Use};
 use crate::grid::Plane;
 use crate::layout::{Layout, Point};
+use crate::links::Length;
 use crate::netlist::spice_name;
 use crate::parts::Look;
 use crate::problem::Problem;
@@ -45,6 +47,9 @@ struct Piece {
     net: u32,
     /// Whether a text names it, without the help of a well.
     has_text: bool,
+    is_device: bool,
+    /// How long each wire touches it, if it is the place of a device.
+    touches: BTreeMap<u8, Length>,
 }
 
 /// A cell that is a black box.
@@ -72,6 +77,8 @@ pub(crate) struct Boxes {
     /// How many pieces there are.
     count: u32,
     pub(crate) warnings: Vec<Problem>,
+    /// How many corners of outlines a tile has on average.
+    corners: usize,
 }
 
 /// The cells inside of `top` that fit one of the patterns.
@@ -115,6 +122,7 @@ impl BoxCell {
         let wires = rules.wires.len();
         let names = plane.labels.iter().filter(|(at, _)| flat.labels[*at].use_of == Use::Name);
         let texts: HashSet<u32> = names.map(|&(_, region)| firm[region as usize]).collect();
+        let mut touches = touches(&plane);
         // One place for each piece is enough, as the whole plane connects no less.
         let (mut pieces, mut numbers) = (Vec::new(), HashMap::new());
         for &(region, spot) in &plane.spots {
@@ -127,6 +135,8 @@ impl BoxCell {
                     part,
                     net: nets[region as usize],
                     has_text: texts.contains(&set),
+                    is_device: usize::from(part) >= wires,
+                    touches: touches.remove(&region).unwrap_or_default(),
                 });
             }
         }
@@ -177,6 +187,17 @@ impl BoxCell {
         let pins = pins.map(|(name, pieces)| (name, pieces.into_iter().collect())).collect();
         Ok(Self { name, pieces, pins, named, grounds, near, in_wells })
     }
+}
+
+/// How long the wires touch the place of each device.
+fn touches(plane: &Plane) -> HashMap<u32, BTreeMap<u8, Length>> {
+    let mut found: HashMap<u32, BTreeMap<u8, Length>> = HashMap::new();
+    for touch in &plane.touches {
+        let wires = found.entry(touch.body).or_default();
+        let part = plane.regions[touch.wire as usize].part;
+        wires.entry(part).or_default().add(touch.length);
+    }
+    found
 }
 
 /// The nets in which a contact or a device is in a well or the substrate.
@@ -243,7 +264,7 @@ impl Boxes {
             }
         }
         flat.labels.append(&mut labels);
-        Ok(Self { cells, placed, count, warnings })
+        Ok(Self { cells, placed, count, warnings, corners })
     }
 
     /// The names, pins and numbers of all sorts of boxes.

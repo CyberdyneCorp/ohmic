@@ -318,6 +318,11 @@ fn too_deep(name: &str) -> String {
 }
 
 impl Placed {
+    /// How much larger it is than its cell.
+    pub(crate) fn scale(&self) -> i64 {
+        self.pose.turn[0].iter().map(|value| i64::from(value.abs())).sum()
+    }
+
     /// Where a place of the cell lies, both in half units.
     pub(crate) fn place(&self, point: Point) -> Point {
         let [x, y] = self.pose.turned(point);

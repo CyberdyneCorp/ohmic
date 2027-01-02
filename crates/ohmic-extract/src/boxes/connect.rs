@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use super::Boxes;
+use super::{BoxCell, Boxes, Piece, touches};
 use crate::flat::{Flat, Use};
 use crate::grid::Plane;
 use crate::layout::Point;
@@ -12,7 +12,7 @@ use crate::problem::Problem;
 use crate::rules::Rules;
 
 /// Who uses a net: the first net of a black box, and whether there is anything else.
-struct User {
+pub(super) struct User {
     first: (usize, u32),
     is_shared: bool,
 }
@@ -34,6 +34,12 @@ pub(crate) struct Found<'a> {
     pub(crate) rules: &'a Rules,
 }
 
+impl Found<'_> {
+    pub(super) fn is_weak(&self, piece: &Piece) -> bool {
+        self.rules.weak >> piece.part & 1 == 1
+    }
+}
+
 /// How the black boxes are connected.
 #[derive(Default)]
 pub(crate) struct Connected {
@@ -45,7 +51,7 @@ pub(crate) struct Connected {
 }
 
 /// The users of the nets of one sort, which hold together with or without wells.
-struct Users {
+pub(super) struct Users {
     found: HashMap<u32, User>,
     outside: HashSet<u32>,
 }
@@ -65,8 +71,13 @@ impl Users {
         Self { found, outside: used.iter().map(|&region| nets[region as usize]).collect() }
     }
 
+    /// Whether something around the boxes uses a net.
+    pub(super) fn is_outside(&self, net: u32) -> bool {
+        self.outside.contains(&net)
+    }
+
     /// Whether a net is that of more than one net of a black box alone.
-    fn reaches_out(&self, net: u32) -> bool {
+    pub(super) fn reaches_out(&self, net: u32) -> bool {
         self.outside.contains(&net) || self.found.get(&net).is_some_and(|user| user.is_shared)
     }
 }
@@ -76,17 +87,12 @@ impl Boxes {
     pub(crate) fn connect(&self, flat: &Flat, found: &Found, places: &Places) -> Connected {
         let mut out = Connected::default();
         let regions = &places.regions;
-        let wires = found.rules.wires.len();
-        let pieces = || {
-            self.placed.iter().enumerate().flat_map(|(at, (cell, first))| {
-                let pieces = (*first..).zip(&self.cells[cell].pieces);
-                pieces.map(move |(number, piece)| (at, number, piece))
-            })
-        };
         let of_wires = || {
-            pieces()
-                .filter(|(.., piece)| usize::from(piece.part) < wires)
-                .map(|(at, number, piece)| ((at, piece.net), regions[number as usize]))
+            let wires = found.rules.wires.len();
+            let pieces = self.pieces(places);
+            pieces
+                .filter(move |(.., piece, _)| usize::from(piece.part) < wires)
+                .map(|(at, _, piece, region)| ((at, piece.net), region))
         };
         // A contact to a well connects what it reaches, too.
         let contacts = found.plane.weak.iter().flatten().copied();
@@ -95,20 +101,9 @@ impl Boxes {
         let touched = found.used.iter().copied().chain(contacts).collect();
         let users = [(found.firm, &touched), (found.nets, found.used)]
             .map(|(nets, used)| Users::new(of_wires(), nets, used));
-        self.report_hidden(flat, found, &users, regions, &mut out);
+        self.report_hidden(flat, found, &users, places, &mut out);
         self.report_clashes(flat, found.plane, &mut out.problems);
-        let bodies = pieces().filter(|(.., piece)| usize::from(piece.part) >= wires);
-        let mut owners: HashMap<u32, usize> = HashMap::new();
-        for (at, number, _) in bodies {
-            let region = regions[number as usize];
-            if *owners.entry(region).or_insert(at) != at {
-                let place = found.plane.regions[region as usize].place();
-                let name = self.name_of(at);
-                let message =
-                    format!("a device of the black box `{name}` goes on in another black box");
-                out.problems.push(Problem::error(message, Some(halved(place))));
-            }
-        }
+        self.report_devices(flat, found.plane, regions, &mut out.problems);
         for at in 0..self.placed.len() {
             let pins = self.pins(at, flat, found, &users[1], regions, &mut out.problems);
             out.pins.push(pins);
@@ -117,12 +112,56 @@ impl Boxes {
     }
 
     /// Finds all pieces again.
-    pub(crate) fn places(&self, flat: &Flat, plane: &Plane) -> Result<Places, Vec<Problem>> {
-        let regions = self.regions(flat, plane).ok_or_else(|| {
-            let message = "a piece of a black box is not there in the whole layout";
-            vec![Problem::error(message, None)]
-        })?;
-        Ok(Places { regions })
+    pub(crate) fn places(
+        &self,
+        flat: &Flat,
+        plane: &Plane,
+        rules: &Rules,
+    ) -> Result<Places, Vec<Problem>> {
+        let mut regions = vec![None; self.count as usize];
+        for &(label, region) in &plane.labels {
+            if let Use::Piece(piece) = flat.labels[label].use_of {
+                regions[piece as usize] = Some(region);
+            }
+        }
+        // A well of the outside may cover the place where a box has only the substrate.
+        let substrate = |cell: &BoxCell, piece: &Piece| {
+            let mut grounds = (0..).zip(&rules.grounds);
+            let ground = grounds.find(|(_, ground)| ground.wire == piece.part);
+            ground.filter(|_| cell.grounds.contains(&piece.net)).map(|(region, _)| region)
+        };
+        let mut problems = Vec::new();
+        for (at, (cell, first)) in self.placed.iter().enumerate() {
+            let cell = &self.cells[cell];
+            for (number, piece) in (*first as usize..).zip(&cell.pieces) {
+                regions[number] = regions[number].or_else(|| substrate(cell, piece));
+                if regions[number].is_none() {
+                    let message = format!(
+                        "shapes outside of the black box `{}` cover a piece of it",
+                        cell.name
+                    );
+                    let place = halved(flat.boxes[at].place(piece.at));
+                    problems.push(Problem::error(message, Some(place)));
+                }
+            }
+        }
+        if let Some(regions) = regions.into_iter().collect() {
+            return Ok(Places { regions });
+        }
+        problems.truncate(1);
+        self.report_clashes(flat, plane, &mut problems);
+        Err(problems)
+    }
+
+    /// All pieces with the number of their box, their own one and their region.
+    pub(super) fn pieces<'a>(
+        &'a self,
+        places: &'a Places,
+    ) -> impl Iterator<Item = (usize, u32, &'a Piece, u32)> {
+        self.placed.iter().enumerate().flat_map(move |(at, (cell, first))| {
+            let pieces = (*first..).zip(&self.cells[cell].pieces);
+            pieces.map(move |(number, piece)| (at, number, piece, places.regions[number as usize]))
+        })
     }
 
     /// The pieces that are pins, as the number of the box, the name of the pin and a region.
@@ -178,7 +217,11 @@ impl Boxes {
             }
         }
         held.retain(|_, wires| wires.len() > 1);
-        let is_loose = |pair: [u32; 2]| held.contains_key(&wells_of[sides(pair)[0] as usize]);
+        let is_loose = |pair: [u32; 2]| {
+            let [well, wire] = sides(pair);
+            let wires = held.get(&wells_of[well as usize]);
+            wires.is_some_and(|wires| wires.contains(&firm_of(wire)))
+        };
         let mut apart: BTreeSet<(&str, String)> = BTreeSet::new();
         for &pair in contacts.iter().filter(|pair| is_loose(**pair)) {
             let [well, wire] = sides(pair);
@@ -210,86 +253,39 @@ impl Boxes {
         found
     }
 
-    fn regions(&self, flat: &Flat, plane: &Plane) -> Option<Vec<u32>> {
-        let mut regions = vec![None; self.count as usize];
-        for &(label, region) in &plane.labels {
-            if let Use::Piece(piece) = flat.labels[label].use_of {
-                regions[piece as usize] = Some(region);
-            }
-        }
-        regions.into_iter().collect()
-    }
-
     pub(crate) fn name_of(&self, at: usize) -> &str {
         &self.cells[&self.placed[at].0].name
     }
 
-    /// Reports wires that reach a piece of a box without a text, and wells without one.
-    fn report_hidden(
+    /// Reports devices of a box that go on in another one, or that other wires touch.
+    fn report_devices(
         &self,
         flat: &Flat,
-        found: &Found,
-        [firm, whole]: &[Users; 2],
+        plane: &Plane,
         regions: &[u32],
-        out: &mut Connected,
+        problems: &mut Vec<Problem>,
     ) {
-        // The pins of each box by their nets inside, and the wires that something compares.
-        let mut pins: HashSet<(usize, u32, u32)> = HashSet::new();
-        let mut pinned: HashSet<u32> =
-            found.used.iter().map(|&region| found.firm[region as usize]).collect();
-        for (at, (number, first)) in self.placed.iter().enumerate() {
-            let cell = &self.cells[number];
-            for &piece in cell.pins.iter().flat_map(|(_, pieces)| pieces) {
-                let region = regions[(first + piece) as usize] as usize;
-                pins.insert((at, cell.pieces[piece as usize].net, found.nets[region]));
-                pinned.insert(found.firm[region]);
-            }
-        }
-        let mut wells: BTreeSet<(&str, &str)> = BTreeSet::new();
-        let mut hidden: BTreeMap<(&str, u32), Vec<Point>> = BTreeMap::new();
-        for (at, (number, first)) in self.placed.iter().enumerate() {
-            let cell = &self.cells[number];
-            let open = (*first..).zip(&cell.pieces);
-            for (piece, own) in open.filter(|(_, own)| !own.has_text) {
-                let Some(wire) = found.rules.wires.get(usize::from(own.part)) else { continue };
-                let region = regions[piece as usize] as usize;
-                let is_named = cell.named.contains(&own.net);
-                // Inside only a well connects it to a pin or the substrate.
-                let is_held = is_named || cell.grounds.contains(&own.net);
-                let is_hidden = if is_held {
-                    pinned.contains(&found.firm[region])
-                        && !pins.contains(&(at, own.net, found.nets[region]))
+        let touches = touches(plane);
+        let none = BTreeMap::new();
+        let mut owners: HashMap<u32, usize> = HashMap::new();
+        for (at, (cell, first)) in self.placed.iter().enumerate() {
+            let scale = flat.boxes[at].scale();
+            let pieces = (*first..).zip(&self.cells[cell].pieces);
+            for (number, piece) in pieces.filter(|(_, piece)| piece.is_device) {
+                let region = regions[number as usize];
+                let own = piece.touches.iter().map(|(&part, length)| (part, length.times(scale)));
+                let what = if *owners.entry(region).or_insert(at) != at {
+                    "goes on in another black box"
+                } else if !own.eq(touches.get(&region).unwrap_or(&none).clone()) {
+                    "touches a wire outside of it"
                 } else {
-                    firm.reaches_out(found.firm[region])
+                    continue;
                 };
-                if found.rules.weak >> own.part & 1 == 1 {
-                    let is_open =
-                        cell.grounds.contains(&own.net) || whole.reaches_out(found.nets[region]);
-                    if is_open && !is_named && cell.in_wells.contains(&own.net) {
-                        wells.insert((&cell.name, &wire.name));
-                    }
-                } else if is_hidden {
-                    let place = halved(flat.boxes[at].place(own.at));
-                    hidden.entry((&cell.name, own.net)).or_default().push(place);
-                }
+                let name = self.name_of(at);
+                let message = format!("a device of the black box `{name}` {what}");
+                let place = plane.regions[region as usize].place();
+                problems.push(Problem::error(message, Some(halved(place))));
             }
-        }
-        for ((cell, _), mut places) in hidden {
-            places.sort_unstable_by_key(|&[x, y]| (y, x));
-            let message = format!(
-                "something outside reaches a wire of the black box `{cell}` that has no text, and so \
-                 is no pin{}",
-                more(places.len())
-            );
-            out.problems.push(Problem::error(message, places.first().copied()));
-        }
-        for (cell, wire) in wells {
-            let message = format!(
-                "the black box `{cell}` has no text for its `{wire}`, so nothing tells what this has \
-                 to be connected to"
-            );
-            out.problems.push(Problem::warning(message, None));
-            out.unchecked.push(format!("what the `{wire}` of `{cell}` is connected to"));
         }
     }
 
@@ -366,11 +362,15 @@ impl Boxes {
     }
 }
 
-fn halved(place: Point) -> Point {
+pub(super) fn halved(place: Point) -> Point {
     place.map(|value| value.div_euclid(2))
 }
 
 /// The end of a message about several places.
-fn more(count: usize) -> String {
-    if count > 1 { format!(" ({} more places like this)", count - 1) } else { String::new() }
+pub(super) fn more(count: usize) -> String {
+    match count {
+        0 | 1 => String::new(),
+        2 => " (1 more place like this)".to_owned(),
+        _ => format!(" ({} more places like this)", count - 1),
+    }
 }

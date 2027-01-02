@@ -146,7 +146,11 @@ impl Plane {
             let draw = |out: &mut dyn FnMut(Outline)| {
                 let mut pen = Pen::default();
                 for &item in item_tiles.of(tile) {
-                    flat.draw(&items[item as usize], place, &mut pen, &mut |outline| out(outline));
+                    flat.draw(&items[item as usize], place, &mut pen, &mut |outline| {
+                        if look != Look::OnlyBoxes || outline.owner != 0 {
+                            out(outline);
+                        }
+                    });
                 }
             };
             sweep(place, draw, &own, rules, &borders)

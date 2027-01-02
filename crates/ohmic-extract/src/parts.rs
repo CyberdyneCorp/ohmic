@@ -216,6 +216,8 @@ pub(crate) enum Look {
     Plain,
     /// Also for what belongs to black boxes.
     AroundBoxes,
+    /// The same without what is around them.
+    OnlyBoxes,
     /// Also for a place in each piece, in the cell of a black box alone.
     InsideBox,
 }

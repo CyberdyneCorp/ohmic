@@ -46,7 +46,8 @@ fn layouts(random: &mut Random) -> (Layout, Vec<Layout>, Vec<Point>) {
     let mut polygons = |count: i64, side: i64| -> Vec<Polygon> {
         let draw = |_| {
             let layer = [1, 1, 2, 2, 2, 3, 4, 4, 5, 5, 7, 8][random.below(12) as usize];
-            Polygon { layer: (layer, 0), points: shape(random, side) }
+            let points = shape(random, side).into_iter().map(|at| at.map(|value| 2 * value));
+            Polygon { layer: (layer, 0), points: points.collect() }
         };
         (0..count).map(draw).collect()
     };
@@ -60,7 +61,8 @@ fn layouts(random: &mut Random) -> (Layout, Vec<Layout>, Vec<Point>) {
         .iter()
         .map(|name| Text {
             layer: [(5, 1), (2, 1), (1, 1), (9, 1), (3, 1)][random.below(5) as usize],
-            at: [0; 2].map(|_: i64| 1 + random.below(15)),
+            // On no edge, as these are at multiples of four or slanted.
+            at: [1, 2].map(|off| off + 4 * random.below(8)),
             text: (*name).to_owned(),
         })
         // The plane ends with its last shape.
@@ -69,7 +71,7 @@ fn layouts(random: &mut Random) -> (Layout, Vec<Layout>, Vec<Point>) {
     let places = [0, 1].map(|_| Place {
         mirrored: random.below(2) == 0,
         quarters: random.below(4),
-        at: [0; 2].map(|_: i64| 2 * (random.below(20) - 3)),
+        at: [0; 2].map(|_: i64| 4 * (random.below(20) - 3)),
     });
     let layout = |shapes: &[Polygon], places: &[Place], labels: &dyn Fn(&Place) -> Vec<Text>| {
         let mut layout = Layout::empty();
@@ -116,7 +118,7 @@ fn pins(found: &Extraction, first: usize, sets: &mut Sets, pins: &mut Pins) {
         for (pin, net) in device.nets.iter().enumerate() {
             let key = (device.place, device.model.clone(), pin);
             let net = sets.find((first + net) as u32) as usize;
-            assert!(pins.insert(key, net).is_none(), "two devices at one place");
+            pins.insert(key, net);
         }
     }
 }
@@ -191,13 +193,16 @@ fn check(seed: u64, rules: &Rules) -> Seen {
     let Ok(alone) = alone else { return seen };
     let whole = found(&layout, rules, &[]);
     let whole = whole.unwrap_or_else(|problems| panic!("seed {seed}: {problems:?}"));
-    if corners[0] == corners[1] {
-        return seen;
-    }
-    let parts = assembled(&around, &alone, &corners);
+    // Two devices with one lowest corner cannot be told apart.
+    let count = |found: &Extraction| found.devices.iter().map(|device| device.nets.len()).sum();
+    let count: usize = count(&whole);
     let mut all = Pins::new();
     let mut sets = Sets::new(whole.nets.len());
     pins(&whole, 0, &mut sets, &mut all);
+    if corners[0] == corners[1] || all.len() < count {
+        return seen;
+    }
+    let parts = assembled(&around, &alone, &corners);
     assert!(parts.keys().eq(all.keys()), "seed {seed}: {parts:?} {all:?}");
     assert!(refines(&parts, &all), "seed {seed}: {parts:?} {all:?}");
     let is_told = |warning: &Problem| warning.message.contains("pieces that are not connected");

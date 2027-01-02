@@ -174,7 +174,7 @@ pub(crate) fn read(
     join_labels(flat, plane, joined, &mut sets);
     let firm = sets.all();
     let boxes = match boxes {
-        Some(boxes) => Some((boxes, boxes.places(flat, plane)?)),
+        Some(boxes) => Some((boxes, boxes.places(flat, plane, rules)?)),
         None => None,
     };
     let mut weak = plane.weak.clone();
@@ -897,7 +897,8 @@ impl Extraction {
         }
         out.push_str(".ends\n");
         for BlackBox { name, pins, count } in &self.black_boxes {
-            let _ = writeln!(out, "* A black box, there {count} times. Its inside was not read.");
+            let times = if *count == 1 { "once".to_owned() } else { format!("{count} times") };
+            let _ = writeln!(out, "* A black box, there {times}. Its inside was not read.");
             let name = spice_name(name);
             write_line(
                 &mut out,

@@ -95,6 +95,10 @@ impl Length {
         self.slanted += other.slanted;
     }
 
+    pub(crate) const fn times(self, factor: i64) -> Self {
+        Self { straight: self.straight * factor, slanted: self.slanted * factor }
+    }
+
     /// In units of the layout.
     pub(crate) fn value(self) -> f64 {
         (self.straight as f64 + self.slanted as f64 * std::f64::consts::SQRT_2) / 2.0
