@@ -161,6 +161,7 @@ short as well.
 
 - **Write all cells.** The usual `6_final.v` has no decoupling, antenna or fill cells, whose transistors and diodes are in the layout, so the verdict is a mismatch. `write_verilog` without `-remove_cells` writes them.
 - **With supplies:** `write_verilog -include_pwr_gnd` connects them by name. Then `.supply` is only needed for wells without a pin in the netlist.
+- **Unused outputs** are not written by OpenROAD at all, such as the second output of an adder. Each such pin of a cell is the warning `W1601`, so `--strict` refuses most large blocks. Read the list: it should have outputs only.
 - **Fill and taps** have no devices. `.leave_out *fill* *tap*` leaves them out, and the verdict names them.
 
 ### Limits of Verilog
