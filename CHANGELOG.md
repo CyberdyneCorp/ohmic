@@ -3,9 +3,14 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
-## Unreleased
+## 0.6.0
+
+Ohmic for programs in C, C++ and Go, and the comparison of a layout with the netlist that place and route writes. It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not been
+compared with measured boards or chips.
 
 Netlists for ngspice that load compiled models run unchanged if the kit has the Verilog-A sources. Ohmic still loads no compiled model.
+
+Some programs in Rust have to change, see [Changed](#changed). The current in the body diode of a power MOSFET now counts for `id_max`, so a circuit can exceed a limit that it kept before.
 
 ### Added
 
@@ -73,7 +78,6 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - `save v(nonode)` in a script gives a warning at its end if no analysis had such a node or result. It had no effect and no message.
 - `.save` and `.print` left out currents inside of an element, such as `i(t1#i1)` at the end of a transmission line, as if there were no such element. `save` in scripts took them but gave the same warning.
 - `.options dialect=ngspice-hs` in a netlist works. It was an error, although the command line took the name.
-
 - A black box whose pins are `d[0]` in one netlist and `d<0>` in the other was refused by `ohmic lvs`.
 - Two pins of a cell at one net in only one of the netlists are listed as a short or an open.
 
@@ -82,9 +86,23 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - 18 devices of IHP SG13G2, in netlists with `pre_osdi` and the files of the kit, agree with ngspice 47 and its compiled models within 3e-4 of their largest current, except for the known difference of its bipolar transistors in `.ac`. Five netlists that others published,
   up to a phase-locked loop, run unchanged.
 
+- Seven blocks that OpenROAD routed in SKY130, GF180MCU and SG13G2, up to 71,172 devices, match in `ohmic lvs` against their Verilog, as with Netgen. All 288 mistakes that were put into the Verilog are found. Of 72 mistakes in
+  layouts both programs find the same 54. See [the guide](docs/guide/lvs.md#an-independent-test).
+
 ### Known limits
 
+- The limits of 0.5.0 stay, except for these: `ohmic rank` and `ohmic faults` are in the interface for C, and `.soa` knows the body diode of a power MOSFET.
+- The libraries for C, C++ and Go are built from source. They were not tried on Windows. The static library ran in the simulator of iOS, and not on a phone or in an app.
+- When no memory is left, the library for C ends the program that uses it.
 - From C, a stop does not interrupt the search for the devices of a layout or its comparison. It takes effect before the next step.
+- The inside of a black box is not checked, and the verdict says so. Boxes save no time or memory: a small ring of pads of GF180MCU takes almost 4 GB. No chip with pads that was really made was tried.
+- OpenROAD leaves unused outputs out of its Verilog. This is a warning of `ohmic lvs`, so `--strict` refuses most large blocks.
+- Layouts with devices such as ESD diodes, transistors with an extended drain and Schottky diodes are refused, unless they lie in black boxes.
+- A Verilog-A source of another version than the compiled model that a netlist names gives other results without a message.
+
+### Licences
+
+MIT or Apache-2.0. The crates `ohmic-bsim`, `ohmic-hicum` and `ohmic-hisim` also carry the terms of the authors of their models; see the notice in each.
 
 ## 0.5.0
 

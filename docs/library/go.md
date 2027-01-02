@@ -118,14 +118,14 @@ go get github.com/CyberdyneCorp/ohmic/go
 go build
 ```
 
-The `replace` takes the package from the same copy of the repository as the library, so that both fit together. Without it, `go get github.com/CyberdyneCorp/ohmic/go@main` downloads the package, and the library
-has to be from the same commit or a later one. With a library that is too old the linker misses functions. With one that no longer fits, the first call gives an error that says so.
+The `replace` takes the package from the same copy of the repository as the library, so that both fit together. Without it, `go get github.com/CyberdyneCorp/ohmic/go@v0.6.0` downloads the package, and the library
+has to be of the same version (the tag `v0.6.0` of the repository) or a later one. With a library that is too old the linker misses functions. With one that no longer fits, the first call gives an error that says so.
 
 `PKG_CONFIG_PATH` has to be set whenever Go compiles the package. `go env -w` does not know this variable, so write it into the profile of your shell.
 
 **After you build the library again, remove your old program or run `go clean -cache`.** Go does not look into libraries and would take the old one.
 
-It has been tried on Linux with Go 1.24 and 1.27. On macOS the automatic tests are meant to run it, which has not happened yet. It has not been tried on Windows.
+The automatic tests run it on Linux and macOS, with Go 1.24 and the newest version. It has not been tried on Windows.
 
 ### Static or shared
 
@@ -747,12 +747,12 @@ netlists of strangers in this way: the [HTTP server](../guide/server.md#what-a-n
 ## Versions
 
 The package is a module of its own in the folder `go` of the repository, and may change with every version until 1.0. Go finds versions of such a module by tags with the name of the folder before them: `go/v0.6.0` is the version
-`v0.6.0` of the package. **There is no such tag yet**, so `@main` or a commit names a version, as in `go get github.com/CyberdyneCorp/ohmic/go@main`.
+`v0.6.0` of the package, which is the first one. `go get github.com/CyberdyneCorp/ohmic/go@v0.6.0` gets it, and `@main` what no version has yet.
 
 To publish one, the owner of the repository tags the commit of a release a second time and pushes the tag:
 
 ```sh
-git tag go/v0.6.0 v0.6.0
+git tag go/v0.6.0 'v0.6.0^{}'
 git push origin go/v0.6.0
 ```
 
