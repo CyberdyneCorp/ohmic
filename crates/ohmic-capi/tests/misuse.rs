@@ -309,26 +309,27 @@ fn a_specification_that_is_none() {
     refuses_specification(made, reason);
 }
 
+/// Asks for the data and the messages of null.
+fn refuses_null<T, R>(
+    data_of: extern "C" fn(*const T) -> *const R,
+    messages_of: extern "C" fn(*const T) -> *const OhmicMessages,
+    kind: &str,
+) {
+    assert!(data_of(null()).is_null());
+    assert_eq!(error(), format!("the {kind} is null"));
+    let mut value = 0.0;
+    assert_ne!(c!(ohmic_parse_number(c"x".as_ptr(), &raw mut value)), OK);
+    assert!(messages_of(null()).is_null());
+    assert_eq!(error(), format!("the {kind} is null"));
+}
+
 #[test]
 fn records_of_nothing() {
-    macro_rules! refuses {
-        ($($function:ident, $kind:literal;)*) => {$(
-            assert!($function(null()).is_null());
-            assert_eq!(error(), concat!("the ", $kind, " is null"));
-        )*};
-    }
-    refuses! {
-        ohmic_verification_data_of, "verification";
-        ohmic_verification_messages, "verification";
-        ohmic_ranking_data_of, "ranking";
-        ohmic_ranking_messages, "ranking";
-        ohmic_fault_report_data_of, "fault report";
-        ohmic_fault_report_messages, "fault report";
-        ohmic_comparison_data_of, "comparison";
-        ohmic_comparison_messages, "comparison";
-        ohmic_extraction_data_of, "extraction";
-        ohmic_extraction_messages, "extraction";
-    }
+    refuses_null(ohmic_verification_data_of, ohmic_verification_messages, "verification");
+    refuses_null(ohmic_ranking_data_of, ohmic_ranking_messages, "ranking");
+    refuses_null(ohmic_fault_report_data_of, ohmic_fault_report_messages, "fault report");
+    refuses_null(ohmic_comparison_data_of, ohmic_comparison_messages, "comparison");
+    refuses_null(ohmic_extraction_data_of, ohmic_extraction_messages, "extraction");
 }
 
 /// A program that was compiled with a smaller or a larger struct, or that forgot its size.
