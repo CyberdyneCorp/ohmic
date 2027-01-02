@@ -21,7 +21,7 @@ use ohmic_session::faults::FaultSettings;
 use ohmic_session::optimize::OptimizeSettings;
 use ohmic_session::rank::RankSettings;
 use ohmic_session::verify::{
-    Finding, Messages, Selection, Specification, Verification, VerifySettings,
+    Finding, Messages, Report, Selection, Specification, Verification, VerifySettings,
 };
 
 const PASS: i32 = 1;
@@ -155,6 +155,27 @@ fn a_specification_tells_what_it_asks_for() {
     ohmic_specification_free(specification);
 }
 
+fn same_limits(found: &OhmicVerificationData, expected: &Report) {
+    let limits = records(found.limits, found.limit_count);
+    assert_eq!(limits.len(), expected.limits.len());
+    for (found, expected) in limits.iter().zip(&expected.limits) {
+        let tallies = records(found.tallies, found.tally_count);
+        assert_eq!(tallies.len(), expected.tallies.len());
+        for (found, (at, expected)) in tallies.iter().zip(&expected.tallies) {
+            assert_eq!(found.condition, at + 1);
+            assert_eq!((found.points, found.missed), (expected.count, expected.missed));
+            same_number(found.mean, expected.mean());
+            same_number(found.std_dev, expected.deviation());
+            let worst = expected.worst.as_ref().unwrap();
+            same_finding(record(found.worst), *at, worst.sample, &worst.finding);
+        }
+        if let Some(expected) = expected.worst() {
+            let found = record(found.worst);
+            same_finding(found, expected.condition, expected.sample, &expected.finding);
+        }
+    }
+}
+
 #[test]
 fn verify_gives_what_the_library_for_rust_gives() {
     let path = file("verify.spec", LIMITS);
@@ -189,24 +210,7 @@ fn verify_gives_what_the_library_for_rust_gives() {
             assert_eq!(found.low.to_bits(), expected.interval.low.to_bits());
             assert_eq!(found.high.to_bits(), expected.interval.high.to_bits());
         }
-        let limits = records(found.limits, found.limit_count);
-        assert_eq!(limits.len(), expected.limits.len());
-        for (found, expected) in limits.iter().zip(&expected.limits) {
-            let tallies = records(found.tallies, found.tally_count);
-            assert_eq!(tallies.len(), expected.tallies.len());
-            for (found, (at, expected)) in tallies.iter().zip(&expected.tallies) {
-                assert_eq!(found.condition, at + 1);
-                assert_eq!((found.points, found.missed), (expected.count, expected.missed));
-                same_number(found.mean, expected.mean());
-                same_number(found.std_dev, expected.deviation());
-                let worst = expected.worst.as_ref().unwrap();
-                same_finding(record(found.worst), *at, worst.sample, &worst.finding);
-            }
-            if let Some(expected) = expected.worst() {
-                let found = record(found.worst);
-                same_finding(found, expected.condition, expected.sample, &expected.finding);
-            }
-        }
+        same_limits(found, &expected);
         ohmic_verification_free(verification);
     }
     // The limit for the current is missed with 11 V.
