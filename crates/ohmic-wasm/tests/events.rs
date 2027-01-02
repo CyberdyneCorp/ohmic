@@ -324,7 +324,7 @@ fn includes_reach_only_the_given_files() {
 /// The source of a compiled model can only be one of the files of the page.
 #[test]
 fn compiled_models_need_a_source_in_the_page() {
-    let netlist = "t\nV1 a 0 1\n.osdi kit/osdi/part.osdi\n.model m part\nN1 a 0 m\n.op\n";
+    let netlist = "t\nV1 a 0 1\n.osdi ./kit/osdi/part.osdi\n.model m part\nN1 a 0 m\n.op\n";
     let source = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
                   electrical p, n;\nanalog I(p, n) <+ V(p, n) / 50;\nendmodule\n";
     let with = |name: &str| {

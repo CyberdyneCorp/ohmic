@@ -133,8 +133,9 @@ pub fn plain_path(path: &Path) -> Result<PathBuf> {
 /// For [`NetlistFiles::folders_in`] of a fixed set of files: the folders directly inside
 /// `folder` that the files with these paths are in.
 pub fn folders_among<'a>(files: impl Iterator<Item = &'a PathBuf>, folder: &Path) -> Vec<PathBuf> {
+    let plain = folder.strip_prefix(".").unwrap_or(folder);
     let inner = files.filter_map(|file| {
-        let mut rest = file.strip_prefix(folder).ok()?.components();
+        let mut rest = file.strip_prefix(plain).ok()?.components();
         let first = rest.next()?;
         rest.next().map(|_| folder.join(first))
     });

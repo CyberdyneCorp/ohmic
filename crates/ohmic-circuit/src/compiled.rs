@@ -216,8 +216,7 @@ pub(crate) struct Modules {
 pub(crate) fn modules_of(text: &str) -> Modules {
     let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let (mut names, mut may_have_more) = (Vec::new(), false);
-    for line in text.lines() {
-        let code = line.split("//").next().unwrap_or_default();
+    for code in without_comments(text).lines() {
         for (at, word) in code.match_indices("module") {
             let (before, rest) = (&code[..at], &code[at + word.len()..]);
             let is_word = before.strip_suffix("macro").unwrap_or(before);
@@ -232,6 +231,27 @@ pub(crate) fn modules_of(text: &str) -> Modules {
     }
     may_have_more |= names.is_empty();
     Modules { names, may_have_more }
+}
+
+/// The text of a Verilog-A file without its comments and strings.
+fn without_comments(text: &str) -> String {
+    let (mut code, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(at) = rest.find(['/', '"']) {
+        code.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let end = if rest.starts_with("//") {
+            rest.find('\n')
+        } else if rest.starts_with("/*") {
+            rest[2..].find("*/").map(|end| end + 4)
+        } else if rest.starts_with('"') {
+            rest[1..].find(['"', '\n']).map(|end| end + 2)
+        } else {
+            code.push('/');
+            Some(1)
+        };
+        rest = &rest[end.unwrap_or(rest.len())..];
+    }
+    code + rest
 }
 
 #[cfg(test)]
@@ -270,6 +290,8 @@ mod tests {
         let text = "// module none\n(* x = 1 *) module One(a);\nendmodule\n  macromodule two;";
         let found = modules_of(text);
         assert_eq!((found.names, found.may_have_more), (vec!["one".into(), "two".into()], false));
+        let text = "/* module old(a);\n*/ (* desc=\"1/2 /* of\" *) module new(a); // \"\nmodule x;";
+        assert_eq!(modules_of(text).names, ["new", "x"]);
         for text in ["`include \"body.va\"", "module `NAME(a, b);", "module a; module `B;"] {
             assert!(modules_of(text).may_have_more, "{text}");
         }

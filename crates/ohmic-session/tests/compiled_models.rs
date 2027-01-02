@@ -215,6 +215,30 @@ fn only_sources_that_the_netlist_needs_are_compiled() {
     assert!(load(&files, netlist).1.notes.is_empty());
 }
 
+/// Only the compiler knows what a file with hidden names has, so the others come first.
+#[test]
+fn a_broken_source_does_not_stop_a_netlist_that_another_serves() {
+    let broken = "`include \"nothing.inc\"\n".to_owned();
+    let comment = "/* module part was here */\nmodule other(p);\n".to_owned();
+    for text in [broken, comment] {
+        let files = [("/kit/other.va", text), ("/kit/part.va", part("part", 50.0))];
+        let found = resistance(&files, &script("pre_osdi /kit/other.osdi /kit/part.osdi"));
+        assert!((found - 50.0).abs() < 1e-9, "{found}");
+    }
+}
+
+/// `gain` is a code model, so a module of that name cannot be used.
+#[test]
+fn a_source_that_a_built_in_model_hides_is_named() {
+    let files = [("/kit/gain.va", part("gain", 50.0))];
+    let netlist = ".model m gain\nN1 a 0 m\n.control\npre_osdi /kit/gain.osdi\n.endc";
+    let (session, loaded) = load(&files, netlist);
+    assert!(session.is_none());
+    let found = problems(&loaded);
+    let hidden = found.iter().find(|(_, code, _)| *code == "W0402");
+    assert!(hidden.is_some_and(|(.., text)| text.contains("/kit/gain.va")), "{found:?}");
+}
+
 /// Some models have their modules in another file, or under the name of a macro.
 #[test]
 fn hidden_module_names_do_not_hide_the_source() {

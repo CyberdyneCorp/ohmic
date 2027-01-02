@@ -842,21 +842,43 @@ impl Reader<'_> {
         let places = self.sources.order.iter().chain(blocks);
         let cards = places.map(|place| card(&self.sources.contents, place));
         let types = cards.filter_map(|card| Some((model_type(card)?, card.whole())));
-        let mut missing: BTreeMap<String, Span> =
-            types.filter(|(kind, _)| !is_built_in(kind)).collect();
-        for (path, span) in paths {
+        let (hidden, mut missing): (BTreeMap<String, Span>, BTreeMap<String, Span>) =
+            types.partition(|(kind, _)| is_built_in(kind));
+        let mut files: Vec<_> = paths
+            .into_iter()
+            .map(|(path, span)| {
+                let text = self.sources.context.read_text(&path).unwrap_or_default();
+                (path, span, compiled::modules_of(&text))
+            })
+            .collect();
+        // A file that only may have a model is not compiled if another one has it.
+        files.sort_by_key(|(.., modules)| {
+            !modules.names.iter().any(|name| missing.contains_key(name))
+        });
+        for (path, span, modules) in files {
+            self.warn_of_hidden(&path, &modules.names, &hidden);
             let libraries = self.sources.libraries.iter();
             let given: Vec<String> = libraries.flat_map(|file| file.library.kinds()).collect();
             missing.retain(|kind, _| !given.contains(kind));
-            let Some((_, &first)) = missing.first_key_value() else { return };
-            let text = self.sources.context.read_text(&path).unwrap_or_default();
-            let modules = compiled::modules_of(&text);
+            let Some((_, &first)) = missing.first_key_value() else { continue };
             let needed = modules.names.iter().find_map(|name| missing.get(name)).copied();
             let Some(model) = needed.or(modules.may_have_more.then_some(first)) else { continue };
             let text = path.to_string_lossy().into_owned();
             let name = Argument { text, span: span.unwrap_or(model), is_whole: true };
             self.model_file(model.source.0 as usize, &name, Vec::new());
             self.note_source(&path, &missing);
+        }
+    }
+
+    /// Warns of a model that an `N` element may mean, but that has the name of a built-in type.
+    fn warn_of_hidden(&mut self, path: &Path, names: &[String], types: &BTreeMap<String, Span>) {
+        let Some((kind, &span)) = names.iter().find_map(|name| types.get_key_value(name)) else {
+            return;
+        };
+        if self.sources.cards().any(|card| card.text().starts_with(['n', 'N'])) {
+            let shown = path.display();
+            let message = format!("the model `{kind}` of `{shown}` is hidden by the built-in one");
+            self.reports.push(Diagnostic::warning(code::HIDDEN_MODEL, message, span));
         }
     }
 
