@@ -9,6 +9,7 @@
 mod date;
 mod device;
 mod expr;
+mod kept_files;
 mod lexer;
 mod model_files;
 mod netlist;

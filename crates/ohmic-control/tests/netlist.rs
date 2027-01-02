@@ -3,12 +3,16 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use ohmic_base::CancelToken;
 use ohmic_control::{
     Console, Ending, Interpreter, NetlistSimulator, Permissions, Report, Script, Simulator,
     WriteAccess, script_lines,
 };
-use ohmic_session::Session;
+use ohmic_session::{LoadContext, Loaded, NetlistFiles, Session};
 
 /// What a script printed and reported.
 #[derive(Default)]
@@ -57,10 +61,14 @@ fn anywhere() -> Permissions {
 fn run(circuit: &str, script: &str) -> (Report, Shown) {
     let text = format!("{circuit}.control\n{script}\n.endc\n.end\n");
     let (_, loaded) = Session::parse("test.cir".into(), text, &[]);
+    run_loaded(&loaded)
+}
+
+fn run_loaded(loaded: &Loaded) -> (Report, Shown) {
     let cancel = CancelToken::default();
-    let mut simulator = NetlistSimulator::new(&loaded, &[], &cancel);
+    let mut simulator = NetlistSimulator::new(loaded, &[], &cancel);
     let mut shown = Shown::default();
-    let script = Script::parse(&script_lines(&loaded));
+    let script = Script::parse(&script_lines(loaded));
     let report = Interpreter::new(&mut simulator, &mut shown, &cancel, anywhere()).run(&script);
     (report, shown)
 }
@@ -77,6 +85,47 @@ fn compare(circuit: &str, script: &str, expected: &[(f64, f64)]) {
         let off = (value - reference).abs() / reference.abs();
         assert!(off <= *relative, "value {at}: {value}, ngspice {reference}, off by {off:.1e}");
     }
+}
+
+/// Files that somebody changes after each time that one is read.
+#[derive(Debug, Default)]
+struct Changing(AtomicUsize);
+
+impl NetlistFiles for Changing {
+    fn locate(&self, path: &Path) -> std::io::Result<PathBuf> {
+        Ok(path.to_owned())
+    }
+
+    fn read(&self, _identity: &Path) -> std::io::Result<Vec<u8>> {
+        let count = self.0.fetch_add(1, Ordering::Relaxed);
+        Ok(format!(".param r={}k\n", 2 * count + 1).into_bytes())
+    }
+}
+
+/// ngspice 47 gives 0.5 V twice, too: the circuit stays the one that was read. Only `source` reads
+/// the files again.
+#[test]
+fn a_reset_reads_no_file_again() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("control_reset");
+    std::fs::create_dir_all(&folder).unwrap();
+    let circuit = "include\n.include vals.inc\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {r}\n";
+    std::fs::write(folder.join("circuit.cir"), format!("{circuit}.end\n")).unwrap();
+    let shown = folder.display();
+    let script = format!(
+        "op\necho $&v(b)\nrepeat 3\nreset\nop\n\
+         tran 1u 2u\nend\nop\necho $&v(b)\nsource {shown}/circuit.cir\nop\necho $&v(b)"
+    );
+    let text = format!("{circuit}.control\n{script}\n.endc\n.end\n");
+    let files = Arc::new(Changing::default());
+    let counted: Arc<dyn NetlistFiles> = files.clone();
+    let context = LoadContext { files: counted, ..LoadContext::default() };
+    let (_, loaded) = Session::parse_in(folder.join("main.cir"), text, &[], context);
+    let (_, shown) = run_loaded(&loaded);
+    assert_eq!((&shown.errors[..], &shown.warnings[..]), (&[][..], &[][..]));
+    let values: Vec<&str> = shown.out.lines().filter(|line| line.starts_with('0')).collect();
+    assert_eq!(values, ["0.5", "0.5", "0.75"]);
+    // At the start, and for `source`.
+    assert_eq!(files.0.load(Ordering::Relaxed), 2);
 }
 
 /// A netlist may ask for a transient analysis in its script only.

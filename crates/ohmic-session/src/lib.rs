@@ -77,6 +77,7 @@ mod pattern;
 mod points;
 pub mod rank;
 mod select;
+mod texts;
 mod variation;
 pub mod verify;
 
@@ -124,6 +125,7 @@ pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use select::{SelectSink, Selection, replay, select, select_from};
+pub use texts::Texts;
 pub use variation::{
     DeviceSetting, MAX_POINTS, Spread, Tolerance, Variation, grid, linear_values, monte_carlo,
     product,
@@ -288,7 +290,25 @@ impl Session {
         changes: &Changes,
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
-        Self::compile(Arc::new((path, text.into())), overrides.to_vec(), changes.clone(), context)
+        let source = Arc::new((path, text.into()));
+        Self::compile(source, overrides.to_vec(), changes.clone(), context, None)
+    }
+
+    /// Like [`parse_changed_in`](Self::parse_changed_in), for a netlist that is compiled often with
+    /// few kinds of changes. `texts` must always get the same path, text and context; then the
+    /// netlist and its libraries are not read each time.
+    #[must_use]
+    pub fn parse_again(
+        path: PathBuf,
+        text: Arc<str>,
+        overrides: &[(String, f64)],
+        changes: &Changes,
+        context: LoadContext,
+        texts: &Texts,
+    ) -> (Option<Self>, Loaded) {
+        let parsed = texts.with(changes);
+        let source = Arc::new((path, text));
+        Self::compile(source, overrides.to_vec(), changes.clone(), context, parsed)
     }
 
     /// Like [`parse`](Self::parse), with limits on what the netlist may read
@@ -306,6 +326,7 @@ impl Session {
             overrides.to_vec(),
             Changes::default(),
             context,
+            None,
         )
     }
 
@@ -314,9 +335,10 @@ impl Session {
         overrides: Vec<(String, f64)>,
         changes: Changes,
         context: LoadContext,
+        parsed: Option<Arc<OnceLock<Parsed>>>,
     ) -> (Option<Self>, Loaded) {
         let (session, mut loaded) =
-            Self::compile_version(source, overrides, changes, context, None);
+            Self::compile_version(source, overrides, changes, context, parsed);
         let session = session.and_then(|session| session.with_versions(&mut loaded));
         (session, loaded)
     }

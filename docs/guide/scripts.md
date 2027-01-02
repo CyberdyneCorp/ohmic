@@ -152,7 +152,8 @@ echo between $&vecmin(level) and $&vecmax(level) V
 .end
 ```
 
-`mc_source` does the same as `reset`, but keeps the old circuit until `remcirc` removes it.
+`mc_source` does the same as `reset`, but keeps the old circuit until `remcirc` removes it. Both use the files of the netlist as they were at first, as ngspice does; `source` reads them again. So a loop with the
+models of a PDK does not read them each time, but keeps what they say in memory: for SKY130 a round with `reset` and `op` takes 0.05 s and 100 MB more.
 
 ## Variables and vectors
 
