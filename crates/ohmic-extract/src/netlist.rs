@@ -849,8 +849,10 @@ impl Names {
     }
 }
 
-/// Spaces would end a name in a netlist, and some signs mean something else there.
-pub(crate) fn spice_name(name: &str) -> String {
+/// The name that something in a layout has in a netlist. Spaces would end it there, and some signs mean
+/// something else.
+#[must_use]
+pub fn spice_name(name: &str) -> String {
     name.replace(|letter: char| letter.is_whitespace() || "=(),{}'\"".contains(letter), "_")
 }
 

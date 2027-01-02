@@ -173,7 +173,10 @@ impl Rules {
         let built_in = BUILT_IN.iter().find(|rule| rule.2.iter().any(|known| fits(known, name)));
         let named = own.clone().filter_map(|rule| rule.kind).next_back();
         // The letter of an element says more than a name.
-        let is_black_box = kind.is_none_or(|kind| kind == Kind::Cell) && self.is_black_box(name);
+        let known = named.or(built_in.map(|(kind, ..)| *kind));
+        let is_device = known.is_some_and(|known| known != Kind::Cell);
+        let is_black_box =
+            kind.is_none_or(|kind| kind == Kind::Cell) && self.is_black_box(name, is_device);
         let mut traits = match (named, kind, built_in) {
             _ if is_black_box => Traits { is_black_box, ..Traits::new(Kind::Cell) },
             (Some(kind), _, _) => Traits::new(kind),
@@ -201,10 +204,14 @@ impl Rules {
         Some(traits)
     }
 
-    /// Whether a cell is a black box, by its name in the schematic or in the layout.
-    fn is_black_box(&self, name: &str) -> bool {
+    /// Whether a cell is a black box, by its name in the schematic or in the layout. A device is none
+    /// because of a `*` or `?`, as `sky130_*` means the cells of a library and not its transistors.
+    fn is_black_box(&self, name: &str, is_device: bool) -> bool {
         let layout = self.equal.iter().filter(|(_, other)| other == name).map(|(own, _)| &own[..]);
-        layout.chain([name]).any(|name| any_fits(&self.black_boxes, name))
+        layout.chain([name]).any(|name| {
+            let mut boxes = self.black_boxes.iter();
+            boxes.any(|pattern| if is_device { pattern == name } else { fits(pattern, name) })
+        })
     }
 
     /// Makes cells black boxes, in which only pins and sizes count. In their names `*` stands for

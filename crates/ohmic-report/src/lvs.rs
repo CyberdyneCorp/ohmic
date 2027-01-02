@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use ohmic_base::{Dialect, SourceId};
+use ohmic_extract::spice_name;
 use ohmic_lvs::{
     ClassReport, DeviceName, Drawn, Kind, Netlist, Origin, Parsed, RepeatedCell, Report, Rules,
     Side, Size, Verdict, WrongNet, compare_cells, compare_flat, is_verilog, read_verilog,
@@ -54,7 +55,7 @@ pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
     let text = job.schematic.text()?;
     let libraries = job.libraries.iter().map(source).collect::<Result<Vec<_>, _>>()?;
     let mut given = Rules::default();
-    given.add_black_boxes(job.process.black_boxes.iter().cloned());
+    given.add_black_boxes(job.process.black_boxes.iter().map(|name| spice_name(name)));
     read_rules(&mut given, &job.rules, watch)?;
     // Those of the rules count for the layout, too.
     let process = Process { black_boxes: given.black_boxes().to_vec(), ..job.process.clone() };

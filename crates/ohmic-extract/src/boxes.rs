@@ -86,14 +86,16 @@ pub(crate) struct Boxes {
 
 /// The cells inside of `top` that fit one of the patterns.
 pub(crate) fn chosen(layout: &Layout, top: u32, patterns: &[String]) -> HashSet<u32> {
-    let patterns: Vec<String> = patterns.iter().map(|pattern| pattern.to_lowercase()).collect();
     let cells = (0..).zip(&layout.cells).filter(|(number, _)| *number != top);
     let cells = cells.filter_map(|(number, cell)| Some((number, cell.as_ref()?)));
-    let is_meant = |name: &str| patterns.iter().any(|pattern| fits(pattern, name));
-    cells
-        .filter(|(_, cell)| is_meant(&cell.name.to_lowercase()))
-        .map(|(number, _)| number)
-        .collect()
+    let is_meant = |name: &str| patterns.iter().any(|pattern| is_called(name, pattern));
+    cells.filter(|(_, cell)| is_meant(&cell.name)).map(|(number, _)| number).collect()
+}
+
+/// Whether the name of a cell fits a pattern, both as they are in a netlist.
+pub(crate) fn is_called(name: &str, pattern: &str) -> bool {
+    let [name, pattern] = [name, pattern].map(|text| spice_name(text).to_lowercase());
+    fits(&pattern, &name)
 }
 
 impl BoxCell {

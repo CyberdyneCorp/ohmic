@@ -34,13 +34,11 @@ mod sweep;
 
 pub use boxes::BlackBox;
 pub use layout::{Layout, unpacked};
-pub use netlist::{Extraction, Found};
+pub use netlist::{Extraction, Found, spice_name};
 pub use problem::Problem;
 pub use rules::Rules;
 
 use std::collections::HashSet;
-
-use ohmic_base::fits;
 
 use crate::parts::Look;
 
@@ -122,11 +120,8 @@ fn find(layout: &Layout, name: Option<&str>) -> Result<u32, String> {
 /// The errors about patterns for black boxes that fit no cell.
 fn unused(layout: &Layout, top: &str, flat: &flat::Flat, patterns: &[String]) -> Vec<Problem> {
     let used: HashSet<u32> = flat.boxes.iter().map(|placed| placed.cell).collect();
-    let names: Vec<String> =
-        used.into_iter().map(|cell| layout.name_of(cell).to_lowercase()).collect();
     let is_unused = |pattern: &&String| {
-        let pattern = pattern.to_lowercase();
-        !names.iter().any(|name| fits(&pattern, name))
+        !used.iter().any(|&cell| boxes::is_called(layout.name_of(cell), pattern))
     };
     let message = |pattern: &String| {
         format!(

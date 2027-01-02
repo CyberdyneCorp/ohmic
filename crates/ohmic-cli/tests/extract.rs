@@ -202,3 +202,22 @@ fn black_boxes_are_written_as_calls() {
     let (code, _, err) = ohmic(&["lvs", &layout, "examples/lvs/pads.spice", "--black-box", "x"]);
     assert!(code == 2 && err.contains("fits the black box `x`"), "{err}");
 }
+
+/// A netlist has `_` for a space, and both names mean the cell.
+#[test]
+fn a_black_box_can_have_a_space_in_its_name() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(PADS);
+    let mut bytes = std::fs::read(path).unwrap();
+    for at in 0..bytes.len() {
+        if bytes[at..].starts_with(b"esd_pad") {
+            bytes[at + 3] = b' ';
+        }
+    }
+    let layout = file("pads_space.gds", &bytes);
+    for name in ["esd pad", "esd_pad", "ESD ?ad"] {
+        let schematic = "examples/lvs/pads.spice";
+        let (code, _, err) =
+            ohmic(&["lvs", &layout, schematic, "-p", "sky130", "--black-box", name]);
+        assert_eq!((code, err.as_str()), (0, ""), "{name}");
+    }
+}

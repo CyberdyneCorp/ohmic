@@ -84,3 +84,20 @@ fn groups_of_pins_hold_for_black_boxes() {
     assert_eq!(verdict(&own, &other, ".black_box pad_in\n"), Mismatch);
     assert_eq!(verdict(&own, &other, ".black_box pad_in\n.permute pad_in a b\n"), Match);
 }
+
+/// The transistors of SKY130 are called like its cells.
+#[test]
+fn a_pattern_makes_no_black_box_of_a_device() {
+    let circuit = |ends: &str| {
+        let device = format!("Xn {ends} z sky130_fd_pr__nfet_01v8 w=1 l=1");
+        ".subckt sky130_pad a b\n.ends\n".to_owned()
+            + &cell("x y z", &format!("X1 x y sky130_pad\n{device}"))
+    };
+    let rules = ".black_box sky130_*\n";
+    let report = try_run(&circuit("x y z"), &circuit("z y x"), rules).unwrap();
+    assert_eq!(report.verdict, Match, "{report:#?}");
+    assert_eq!(report.not_checked, ["the inside of `sky130_pad`"]);
+    // Its whole name does.
+    let rules = ".black_box sky130_fd_pr__nfet_01v8\n";
+    assert_eq!(verdict(&circuit("x y z"), &circuit("z y x"), rules), Mismatch);
+}
