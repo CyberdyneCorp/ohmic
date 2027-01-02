@@ -154,3 +154,51 @@ fn a_file_that_is_no_layout_is_called_that() {
     // A netlist with a name of its own is still one.
     assert_eq!(ohmic(&["lvs", &file("foreign.ext", netlist), &schematic]).0, 0);
 }
+
+const PADS: &str = "examples/lvs/pads.gds";
+
+#[test]
+fn black_boxes_are_compared_by_their_pins_as_the_guide_shows() {
+    let schematic = "examples/lvs/pads.spice";
+    let base = ["lvs", PADS, schematic, "--process", "sky130"];
+    // The pads have a device that nothing finds.
+    let (code, _, err) = ohmic(&base);
+    assert!(code == 2 && err.contains("extended drain"), "{err}");
+    let (code, out, err) = ohmic(&[&base[..], &["--black-box", "esd_*", "--strict"]].concat());
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(guide().contains(&format!("```text\n{out}```")), "{out}");
+    let (_, json, _) = ohmic(&[&base[..], &["--black-box", "esd_pad", "--json"]].concat());
+    assert!(json.contains("the inside of `esd_pad`"), "{json}");
+    // A file with rules says the same.
+    let rules = file("pads.rules", ".black_box esd_pad\n");
+    assert_eq!(ohmic(&[&base[..], &["--rules", &rules]].concat()).0, 0);
+    // The pins of a pad exchanged.
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(schematic),
+    );
+    let inverter = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(SCHEMATIC);
+    let text = text.unwrap().replace("inverter.spice", &inverter.display().to_string());
+    let wrong = file("pads_wrong.spice", text.replace("Xin in a VDD", "Xin a in VDD"));
+    let (code, out, _) = ohmic(&["lvs", PADS, &wrong, "-p", "sky130", "-r", &rules]);
+    assert_eq!(code, 3, "{out}");
+    // A name that fits no cell of the layout.
+    let (code, out, err) = ohmic(&[&base[..], &["--black-box", "pad*"]].concat());
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("has no cell that fits the black box `pad*`"), "{err}");
+}
+
+#[test]
+fn black_boxes_are_written_as_calls() {
+    let (code, out, err) = ohmic(&["extract", PADS, "-p", "sky130", "--black-box", "esd_pad"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains(" VDD VSS esd_pad\n"), "{out}");
+    assert!(out.ends_with(".subckt esd_pad CORE PAD VDD VSS\n.ends\n"), "{out}");
+    // The netlist says by itself that nobody looked inside.
+    let layout = file("pads_layout.spice", &out);
+    let (code, out, _) = ohmic(&["lvs", &layout, "examples/lvs/pads.spice"]);
+    assert!(code == 0 && out.ends_with(". Not checked: the inside of `esd_pad`\n"), "{out}");
+    let netlists = ["lvs", &layout, "examples/lvs/pads.spice", "--black-box", "esd_*"];
+    assert_eq!(ohmic(&netlists).0, 0);
+    let (code, _, err) = ohmic(&["lvs", &layout, "examples/lvs/pads.spice", "--black-box", "x"]);
+    assert!(code == 2 && err.contains("fits the black box `x`"), "{err}");
+}

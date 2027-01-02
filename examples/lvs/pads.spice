@@ -1,0 +1,9 @@
+* An inverter between two pads. Nothing tells what is inside of a pad.
+.include inverter.spice
+.subckt esd_pad PAD CORE VDD VSS
+.ends
+.subckt chip in out VDD VSS
+Xin in a VDD VSS esd_pad
+Xcore a y VDD VSS inverter
+Xout out y VDD VSS esd_pad
+.ends

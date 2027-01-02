@@ -60,7 +60,9 @@ impl Boxes {
             );
             out.problems.push(Problem::error(message, Some(place)));
         }
+        let mut touched: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for ((cell, wire), mut places) in gaps {
+            touched.entry(wire).or_default().push(cell);
             places.sort_unstable_by_key(|&[x, y]| (y, x));
             let message = format!(
                 "`{wire}` of the black box `{cell}` has no text there, and another black box \
@@ -68,7 +70,10 @@ impl Boxes {
                 more(places.len())
             );
             out.problems.push(Problem::warning(message, places.first().copied()));
-            out.unchecked.push(format!("what touches `{wire}` of `{cell}` where it has no text"));
+        }
+        for (wire, cells) in touched {
+            let cells = named(&cells);
+            out.unchecked.push(format!("what touches `{wire}` of {cells} where it has no text"));
         }
     }
 
@@ -148,13 +153,26 @@ impl Boxes {
                 wells.insert((&cell.name, &wire.name));
             }
         }
+        let mut open: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for (cell, wire) in wells {
+            open.entry(wire).or_default().push(cell);
             let message = format!(
                 "the black box `{cell}` has no text for its `{wire}`, so nothing tells what this has \
                  to be connected to"
             );
             out.problems.push(Problem::warning(message, None));
-            out.unchecked.push(format!("what the `{wire}` of `{cell}` is connected to"));
         }
+        for (wire, cells) in open {
+            let cells = named(&cells);
+            out.unchecked.push(format!("what the `{wire}` of {cells} is connected to"));
+        }
+    }
+}
+
+/// Cells in a few words. The warnings name all of them.
+fn named(cells: &[&str]) -> String {
+    match cells {
+        [cell] => format!("`{cell}`"),
+        _ => format!("{} sorts of black boxes", cells.len()),
     }
 }
