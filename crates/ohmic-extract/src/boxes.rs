@@ -204,9 +204,9 @@ fn touches(plane: &Plane) -> HashMap<u32, BTreeMap<u8, Length>> {
 fn in_wells(plane: &Plane, rules: &Rules, nets: &[u32]) -> HashSet<u32> {
     let is_weak = |region: u32| rules.weak >> plane.regions[region as usize].part & 1 == 1;
     let over = plane.over.iter().filter(|pair| is_weak(pair[1]));
-    let mut found: HashSet<u32> = plane
-        .weak
-        .iter()
+    // A well in another one is not a use.
+    let contacts = plane.weak.iter().filter(|pair| pair.iter().any(|&region| !is_weak(region)));
+    let mut found: HashSet<u32> = contacts
         .chain(over)
         .flatten()
         .copied()

@@ -449,6 +449,28 @@ func TestSchematicsInVerilog(t *testing.T) {
 	}
 }
 
+func TestBlackBoxes(t *testing.T) {
+	layout, schematic := repository(t, "examples/lvs/pads.gds"), repository(t, "examples/lvs/pads.spice")
+	options := &LayoutOptions{Process: "sky130", BlackBoxes: []string{"esd_*"}}
+	found := must[*Comparison](t)(Compare(t.Context(), Input{Path: layout}, Input{Path: schematic}, options))
+	gaps := []string{"the inside of `esd_pad`"}
+	if found.Verdict != Matches || !slices.Equal(found.NotChecked, gaps) ||
+		!slices.Equal(found.Extraction.NotChecked, gaps) {
+		t.Errorf("found %+v", found)
+	}
+	sameComparison(t, found)
+	asProgram(t, found.JSON, "lvs", "--json", "-p", "sky130", "--black-box", "esd_*", layout, schematic)
+
+	extracted := must[*Extraction](t)(Extract(t.Context(), Input{Path: layout}, options))
+	if device := extracted.Devices[0]; device.Model != "esd_pad" || len(device.Nets) != 4 || len(device.Sizes) != 0 {
+		t.Errorf("found %+v", device)
+	}
+	options.BlackBoxes = []string{"pad"}
+	if _, err := Extract(t.Context(), Input{Path: layout}, options); err == nil {
+		t.Error("a name that fits no cell was taken")
+	}
+}
+
 func TestAllSortsOfDifferences(t *testing.T) {
 	const cell = "A cell\n.subckt top a b c d\n"
 	seen := object{}

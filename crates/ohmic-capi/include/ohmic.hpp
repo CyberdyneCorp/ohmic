@@ -1094,6 +1094,8 @@ struct LayoutOptions {
     bool flat = false;
     /* Files with the cells that the schematic uses, in SPICE, or in Verilog for a netlist in Verilog. */
     std::vector<std::string> libraries{};
+    /* Cells whose inside is not read, by name, such as "sg13g2_IOPad*". */
+    std::vector<std::string> black_boxes{};
     /* As in RunOptions. */
     std::function<void(double)> progress{};
     const Stop *stop = nullptr;
@@ -1119,6 +1121,7 @@ Found look(const LayoutOptions &options, Function function) {
     const auto choices = c_texts(options.choices);
     const auto rules = c_texts(options.rules);
     const auto libraries = c_texts(options.libraries);
+    const auto black_boxes = c_texts(options.black_boxes);
     Progress progress{options.progress, nullptr};
     ohmic_layout_options given{};
     given.size = sizeof given;
@@ -1134,6 +1137,8 @@ Found look(const LayoutOptions &options, Function function) {
     given.flat = options.flat ? 1 : 0;
     given.libraries = libraries.data();
     given.library_count = libraries.size();
+    given.black_boxes = black_boxes.data();
+    given.black_box_count = black_boxes.size();
     given.progress = options.progress ? ohmic_hpp_progress : nullptr;
     given.user = &progress;
     given.stop = options.stop == nullptr ? nullptr : options.stop->handle();

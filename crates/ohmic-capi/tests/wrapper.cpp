@@ -250,6 +250,9 @@ void layouts() {
     options.libraries = {"nowhere.spice"};
     EXPECT(thrown([&] { ohmic::compare({.data = text}, {.data = text}, options); }).status() != Status::ok);
     options.libraries.clear();
+    options.black_boxes = {"nowhere"};
+    EXPECT(thrown([&] { ohmic::compare({.data = text}, {.data = text}, options); }).status() != Status::ok);
+    options.black_boxes.clear();
     options.rules_text += ".device box kind=cell\n";
     const std::string boxes = "Boxes\n.subckt top a b\nX1 a b box\n.ends\n";
     const auto gaps = ohmic::compare({.data = boxes}, {.data = boxes}, options);

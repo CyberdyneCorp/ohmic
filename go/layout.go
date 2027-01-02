@@ -39,6 +39,9 @@ type LayoutOptions struct {
 	Flat bool
 	// Libraries are files with the cells that the schematic uses, in SPICE, or in Verilog for a netlist in Verilog.
 	Libraries []string
+	// BlackBoxes are cells whose inside is not read, by name, such as "sg13g2_IOPad*". The texts of such a cell in a
+	// layout are its pins, and only these are compared.
+	BlackBoxes []string
 	// Progress gets the part that is done, which counts steps: reading, finding the devices, comparing.
 	Progress func(done float64)
 }
@@ -58,8 +61,11 @@ type Extraction struct {
 	Netlist string
 	Nets    []string
 	// Pins are the nets that have a label.
-	Pins    []string
+	Pins []string
+	// Devices can be black boxes, with the name of the cell as the model and the nets at its pins.
 	Devices []ExtractedDevice
+	// NotChecked is what was not read, such as the inside of a black box.
+	NotChecked []string
 	// Warnings are what there is to know about the layout.
 	Warnings []Message
 }
@@ -269,6 +275,7 @@ func (o *LayoutOptions) convert(a *arena, w *watch) *C.ohmic_layout_options {
 		given.flat = 1
 	}
 	given.libraries, given.library_count = a.texts(o.Libraries)
+	given.black_boxes, given.black_box_count = a.texts(o.BlackBoxes)
 	given.progress = w.progress(o.Progress != nil)
 	given.user = w.user(a)
 	given.stop = w.stop
@@ -288,11 +295,12 @@ func newExtractionOf(handle *C.ohmic_extraction, warnings []Message) (*Extractio
 
 func newExtraction(from *C.ohmic_extraction_data) Extraction {
 	return Extraction{
-		Cell:    C.GoString(from.cell),
-		Netlist: C.GoString(from.netlist),
-		Nets:    goTexts(from.nets, from.net_count),
-		Pins:    goTexts(from.pins, from.pin_count),
-		Devices: goRecords(from.devices, from.device_count, newExtractedDevice),
+		Cell:       C.GoString(from.cell),
+		Netlist:    C.GoString(from.netlist),
+		Nets:       goTexts(from.nets, from.net_count),
+		Pins:       goTexts(from.pins, from.pin_count),
+		Devices:    goRecords(from.devices, from.device_count, newExtractedDevice),
+		NotChecked: goTexts(from.not_checked, from.not_checked_count),
 	}
 }
 
