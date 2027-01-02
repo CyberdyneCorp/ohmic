@@ -13,9 +13,14 @@ use crate::source::Place;
 
 impl Tracer<'_> {
     pub(super) fn eval(&mut self, id: ExprId) -> Checked<Cell> {
+        let place = self.place(id);
+        self.count(place)?;
+        self.inside(place, |tracer| tracer.eval_here(id))
+    }
+
+    fn eval_here(&mut self, id: ExprId) -> Checked<Cell> {
         let module = self.module;
         let expr = module.expr(id);
-        self.count(expr.place)?;
         match &expr.kind {
             ExprKind::Real(value) => Ok(Cell::real(self.graph().literal(*value))),
             ExprKind::Integer(value) => Ok(Cell::Whole(self.graph().literal(f64::from(*value)))),

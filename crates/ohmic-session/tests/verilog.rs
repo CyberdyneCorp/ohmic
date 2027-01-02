@@ -658,3 +658,37 @@ endmodule";
     ];
     assert_eq!(found, expected);
 }
+
+/// Functions that call each other, each with the call inside so many parentheses.
+fn nested_functions(functions: usize, parentheses: usize) -> String {
+    let (open, close) = ("(1 + ".repeat(parentheses), ")".repeat(parentheses));
+    let function = |index: usize| {
+        let inner = if index == 0 { "x".to_owned() } else { format!("f{}(x)", index - 1) };
+        format!(
+            "analog function real f{index}; input x; real x; f{index} = {open}{inner}{close}; endfunction\n"
+        )
+    };
+    let all: String = (0..functions).map(function).collect();
+    format!(
+        "`include \"disciplines.vams\"\nmodule deep(a, c); inout a, c; electrical a, c;\n{all}\
+         analog I(a, c) <+ f{}(V(a, c)) * 1m;\nendmodule\n",
+        functions - 1
+    )
+}
+
+/// Each function keeps the limits for one expression, but all together could need more stack than there is.
+#[test]
+fn functions_inside_each_other_are_refused_or_fit_the_stack() {
+    const DECK: &str = ".hdl \"own.va\"\n.model m deep\nV1 a 0 1\nN1 a 0 m\n.op";
+    let try_both = || {
+        let outcome = run(&nested_functions(20, 15), DECK).remove(0);
+        // Each pair of parentheses adds 1 V, and the source has 1 V.
+        let table = &outcome.analyses[0].tables[0];
+        let current = table.columns.last().unwrap()[0];
+        assert!((current + 0.301).abs() < 1e-12, "{current}");
+        problems(&nested_functions(60, 100), DECK)
+    };
+    let worker = std::thread::Builder::new().stack_size(ohmic_session::STACK_BYTES);
+    let found = worker.spawn(try_both).unwrap().join().unwrap();
+    assert!(found.len() == 1 && found[0].contains("lie more than 700 deep"), "{found:?}");
+}
