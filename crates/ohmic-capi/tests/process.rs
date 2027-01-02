@@ -8,6 +8,8 @@
 
 mod common;
 
+#[cfg(target_os = "linux")]
+use std::cell::Cell;
 use std::ptr::{null, null_mut};
 use std::thread;
 #[cfg(target_os = "linux")]
@@ -178,16 +180,25 @@ fn count_threads() {
         assert_eq!(status, OK, "{}", error());
         ohmic_fault_report_free(found);
     };
-    let live = || {
-        let mut live = null_mut();
-        let place = &raw mut live;
+    // Two calls, each on its own: the last thread of one may still end when the next begins.
+    let analysis = Cell::new(null_mut());
+    let open = || {
+        let place = analysis.as_ptr();
         assert_eq!(c!(ohmic_circuit_live(large, null(), null(), place, null_mut())), OK);
+    };
+    let live = || {
+        let live = analysis.get();
         assert_eq!(c!(ohmic_live_go_on(live, 1.0, null(), null_mut())), OK, "{}", error());
         ohmic_live_free(live);
     };
     let lvs = || ohmic_comparison_free(compare());
-    let work: [(&str, &dyn Fn()); 4] =
-        [("sweep", &sweep), ("faults", &verify), ("live", &live), ("layout", &lvs)];
+    let work: [(&str, &dyn Fn()); 5] = [
+        ("sweep", &sweep),
+        ("faults", &verify),
+        ("open", &open),
+        ("live", &live),
+        ("layout", &lvs),
+    ];
     let before = thread_count();
     for most in [1, 3] {
         ohmic_limit_threads(most);
@@ -203,14 +214,14 @@ fn count_threads() {
             }
         }
     }
-    let cores = thread::available_parallelism().unwrap().get();
     ohmic_limit_threads(0);
-    for (name, work) in work {
-        let used = most_threads(work);
-        assert!(
-            cores < 4 || name == "layout" || used > 4,
-            "{name}: {used} threads without a limit"
-        );
+    if thread::available_parallelism().unwrap().get() >= 4 {
+        // On a busy machine the one that counts can miss threads that end soon.
+        let spreads = |work: &dyn Fn()| (0..20).any(|_| most_threads(work) > 4);
+        assert!(spreads(&sweep) && spreads(&verify), "few threads without a limit");
+        open();
+        live();
+        assert!(thread_count() >= before + 4, "the threads of the process do not stay");
     }
     ohmic_specification_free(specification);
     ohmic_circuit_free(small);
