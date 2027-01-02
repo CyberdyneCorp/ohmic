@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use ohmic_base::CancelToken;
 use ohmic_results::Progress;
-use ohmic_session::BatchObserver;
+use ohmic_session::{BatchObserver, STACK_BYTES};
 
 use crate::border::Teller;
 use crate::failure::{Failure, Outcome, Status, caught};
@@ -17,9 +17,6 @@ const PERIOD: Duration = Duration::from_millis(50);
 
 /// Things that wait for the thread of the caller. The work waits if there are more.
 const WAITING: usize = 2;
-
-/// What the main thread of a program has on Linux. Other threads often get less, and netlists nest.
-const STACK_BYTES: usize = 8 << 20;
 
 /// Runs `work` on another thread, and `look` on this one every now and then. Once `look` is true,
 /// `cancel` is cancelled, and `work` is expected to end soon.

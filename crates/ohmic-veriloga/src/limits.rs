@@ -43,6 +43,10 @@ pub(crate) const HIERARCHY: usize = 50;
 pub(crate) const NESTING: usize = 128;
 /// How many operators may depend on each other, as in a sum of so many terms.
 pub(crate) const TREE_DEPTH: u16 = 512;
+/// How deep statements, expressions and the functions that they call may lie in each other when a
+/// device is compiled, all together. [`CALL_DEPTH`] functions could each reach [`NESTING`], and that
+/// needs more stack than a thread has.
+pub(crate) const LEVELS: usize = 700;
 /// Errors that are reported before the compiler gives up.
 pub(crate) const PROBLEMS: usize = 20;
 /// Warnings that are kept.

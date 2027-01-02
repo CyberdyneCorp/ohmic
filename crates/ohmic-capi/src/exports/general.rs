@@ -7,6 +7,7 @@ use ohmic_base::CancelToken;
 use crate::border::{Out, needed_text};
 use crate::failure::{Failure, Status, forget, guard, guard_or, last_status, last_text};
 use crate::handles::{OhmicStop, find, free, give};
+use crate::threads::set_limit;
 
 /// See `OHMIC_ABI_VERSION`.
 const ABI_VERSION: u32 = 1;
@@ -45,6 +46,15 @@ pub extern "C" fn ohmic_error_status() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn ohmic_error_clear() {
     forget();
+}
+
+/// Sets the most threads that the work of one call may use.
+#[unsafe(no_mangle)]
+pub extern "C" fn ohmic_limit_threads(most: usize) {
+    guard_or((), || {
+        set_limit(most);
+        Ok(())
+    });
 }
 
 /// A word for a status.

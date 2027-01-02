@@ -1,0 +1,9 @@
+`include "disciplines.vams"
+
+// A resistance whose current grows with the square of the voltage.
+module square_law(a, c);
+    inout a, c;
+    electrical a, c;
+    parameter real k = 1m from (0:inf);
+    analog I(a, c) <+ k * V(a, c) * V(a, c);
+endmodule

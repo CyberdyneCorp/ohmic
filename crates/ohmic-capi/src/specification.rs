@@ -23,6 +23,7 @@ use crate::records::{
     OhmicFaultReportData, OhmicRankingData, OhmicSpecificationData, OhmicVerificationData,
 };
 use crate::request;
+use crate::threads::allowed;
 use crate::trees;
 use crate::work::{Meter, Watch};
 
@@ -156,7 +157,7 @@ impl Specified {
         let report = self.counted(watch, total, |cancel, meter| {
             let new = VerifySettings::new(cancel);
             from.run(VerifySettings {
-                jobs,
+                jobs: allowed(jobs),
                 selection,
                 observer: meter,
                 watch: Some(&mut see),
@@ -182,7 +183,13 @@ impl Specified {
         let found = self.counted(watch, most, |cancel, meter| {
             let new = OptimizeSettings::new(cancel);
             let seed = seed.unwrap_or(new.seed);
-            from.optimize(OptimizeSettings { jobs, observer: meter, simulations, seed, ..new })
+            from.optimize(OptimizeSettings {
+                jobs: allowed(jobs),
+                observer: meter,
+                simulations,
+                seed,
+                ..new
+            })
         })?;
         let json = self.document(optimize::json(from, &found));
         let warnings = Warnings::of(&found.warnings);
@@ -202,7 +209,12 @@ impl Specified {
     ) -> Outcome<Answer<OhmicRankingData>> {
         let from = &self.verification;
         let found = self.counted(watch, from.check_rank(all)?, |cancel, meter| {
-            from.rank(RankSettings { jobs, all, observer: meter, ..RankSettings::new(cancel) })
+            from.rank(RankSettings {
+                jobs: allowed(jobs),
+                all,
+                observer: meter,
+                ..RankSettings::new(cancel)
+            })
         })?;
         let json = self.document(rank::json(from, &found));
         let warnings = Warnings::of(&found.warnings);
@@ -219,7 +231,11 @@ impl Specified {
     ) -> Outcome<Answer<OhmicFaultReportData>> {
         let from = &self.verification;
         let found = self.counted(watch, from.check_faults()?, |cancel, meter| {
-            from.faults(FaultSettings { jobs, observer: meter, ..FaultSettings::new(cancel) })
+            from.faults(FaultSettings {
+                jobs: allowed(jobs),
+                observer: meter,
+                ..FaultSettings::new(cancel)
+            })
         })?;
         let json = self.document(faults::json(from, &found));
         let document = Document::new(Some(Arc::clone(self)), Vec::new(), |arena| {

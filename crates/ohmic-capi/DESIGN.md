@@ -44,16 +44,20 @@ holds for `OHMIC_STOPPED` with specifications, and for `OHMIC_FILE` if a raw fil
 place. Functions that only look something up return null or 0 for a wrong handle or number, and set the text as well. Where 0 can also be the answer, `ohmic_error_clear` before the call tells the two apart.
 
 A panic is a mistake in Ohmic. `failure::guard` is around each function and makes `OHMIC_INTERNAL` of it, so it never goes through a function of C. This needs the usual
-`panic = "unwind"`. In a build with `panic = "abort"` the program ends instead, which is sound, too. The same holds for memory that runs out, which Rust cannot catch.
+`panic = "unwind"`. In a build with `panic = "abort"` the program ends instead, which is sound, too. The same holds for memory that runs out, which Rust cannot catch. The
+[guide](../../docs/library/c.md#in-a-program-that-owns-the-process) lists what can still end the process.
 
 ## Threads
 
 - Every function may be called from every thread. Circuits, results and messages do not change, so several threads can use them at once.
 - A live analysis has one user at a time. A second one gets `OHMIC_BUSY` and does not wait.
-- Loading and running happen on a thread of their own with 8 MiB of stack, because netlists nest and the stack of the caller may be small. The caller waits. Meanwhile **its** thread
+- Loading and running happen on a thread of their own with 8 MiB of stack (`ohmic_session::STACK_BYTES`, as for the threads of a sweep), because netlists nest and the stack of the caller may be small: 512 KiB on macOS and iOS, with
+  which `tests/process.rs` calls. Starting it costs about 20 microseconds. The caller waits. Meanwhile **its** thread
   calls the progress function and looks at the stop handle, 20 times each second. So a progress function needs no locks, and runs where the program expects it.
 - Rows take the same way: the simulation puts blocks into a channel for two of them, and the waiting thread of the caller passes them on. So the function for rows, too, runs in the thread that called, which bindings of other
   languages need, such as those of [Go](../../docs/library/go.md). The simulation waits while the channel is full, so the memory has a limit. After a stop, blocks are taken from the channel and dropped, so that the simulation can reach its end.
+- `threads` has the limit of `ohmic_limit_threads`, one number for the process. Work with a setting `jobs` asks it how many threads it may have. Layouts and live analyses take the threads that rayon has for
+  the whole process, whose number cannot change once they run; so with a limit they get a pool for the time of the call.
 - A stop takes effect inside of a simulation. Reading, extracting and comparing layouts only look for it between their steps, because `ohmic-extract` and `ohmic-lvs` cannot be cancelled.
 
 ## Versions
@@ -96,6 +100,9 @@ C cannot promise much, so each promise that is needed is in the header under "Wh
   these with what the program writes.
 - `tests/programs.rs` compiles the programs in `examples` with the compiler of the system, all warnings being errors, and runs them, on Linux also with the sanitizers for addresses and
   undefined behaviour. It also tries the CMake example and pkg-config. Without a compiler, CMake or pkg-config it says so and passes, unless `OHMIC_REQUIRE_CC` is set, as in CI on Linux.
+- `tests/process.rs` calls with 512 KiB of stack and the deepest netlists, and counts the threads of every kind of work on Linux.
+- `tools/check_apple_archive.py` reads the static libraries for Apple systems, also on Linux: their symbols, and that none of them could end the process, start another, or make or load code. `tools/test_apple.py` runs
+  programs with them on macOS and in the simulator of iOS, in the job `apple` of CI.
 - **What the sanitizers cannot see:** a handle that nobody freed, because the table still knows it, and races inside the library, because Rust would have to be compiled with the sanitizer for
   threads. Miri and valgrind have not been run.
 
