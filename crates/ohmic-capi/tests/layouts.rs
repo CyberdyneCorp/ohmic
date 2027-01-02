@@ -65,6 +65,7 @@ fn in_rust(files: [&str; 2]) -> Compared {
         cells: [None, None],
         rules: Vec::new(),
         dialect: None,
+        flat: false,
         process: Process { name: Some("sky130".into()), ..Process::default() },
         variable: |_| None,
     };
@@ -125,10 +126,14 @@ fn same_sizes(found: &OhmicComparisonData, report: &Report) {
 /// Everything in the data is that of the library for Rust.
 fn same(found: &OhmicComparisonData, files: [&str; 2], expected: &Compared) {
     let report = &expected.report;
-    assert_eq!(text(found.json), json(files.map(std::path::Path::new), report).to_string());
+    assert_eq!(text(found.json), json(files.map(std::path::Path::new), expected).to_string());
     assert_eq!(found.nets, report.nets);
     assert_eq!(found.named_nets, report.named);
     assert_eq!(found.cells.map(maybe), report.cells);
+    let once = records(found.compared_once, found.compared_once_count);
+    let once: Vec<_> = once.iter().map(|cell| (text(cell.name), cell.calls)).collect();
+    let cells = expected.once.iter().map(|cell| (cell.name.clone(), cell.calls));
+    assert_eq!(once, cells.collect::<Vec<_>>());
     same_classes(found, report);
     same_sizes(found, report);
     let pins = records(found.pins, found.pin_count);
@@ -229,6 +234,37 @@ fn netlists_from_memory() {
     assert_ne!(status, OK);
     assert!(comparison.is_null() && error().contains("nand"), "{}", error());
     ohmic_messages_free(said);
+}
+
+#[test]
+fn repeated_cells_are_named_unless_all_is_flat() {
+    let circuit = |net: &str| {
+        let name = |at: usize| match at {
+            0 => "a".to_owned(),
+            10 => "y".to_owned(),
+            at => format!("{net}{at}"),
+        };
+        let chain = (0..10)
+            .map(|at| format!("M{at} {} {} v v nch w=2u l=1u\n", name(at + 1), name(at)))
+            .collect::<String>();
+        let calls =
+            (0..20).map(|at| format!("X{at} n{at} n{} 0 blk\n", at + 1)).collect::<String>();
+        format!("Cells\n.subckt blk a y v\n{chain}.ends\n.subckt top n0 n20\n{calls}.ends\n")
+    };
+    let files = [written("once-a.spice", &circuit("m")), written("once-b.spice", &circuit("z"))];
+    let files = files.each_ref().map(String::as_str);
+    for (flat, expected) in [(0, vec![("blk".to_owned(), [20, 20])]), (1, Vec::new())] {
+        let options = OhmicLayoutOptions { flat, ..zeroed!(OhmicLayoutOptions) };
+        let (status, comparison, said) = compare_files(files, Some(options));
+        assert_eq!(status, OK, "{}", error());
+        let found = record(ohmic_comparison_data_of(comparison));
+        let once = records(found.compared_once, found.compared_once_count);
+        let once: Vec<_> = once.iter().map(|cell| (text(cell.name), cell.calls)).collect();
+        assert_eq!((found.verdict, once), (MATCH, expected));
+        assert_eq!(text(found.json).contains(r#""name":"blk""#), flat == 0);
+        ohmic_messages_free(said);
+        ohmic_comparison_free(comparison);
+    }
 }
 
 #[test]
@@ -347,7 +383,7 @@ fn a_layout_alone() {
     let (status, extraction, _) =
         take(&OhmicLayoutOptions { rules_text: c"x".as_ptr(), ..sky130() });
     assert_eq!((status, extraction), (ARGUMENT, null_mut()));
-    assert!(error().starts_with("rules and a dialect are for a comparison"), "{}", error());
+    assert!(error().starts_with("rules, a dialect and `flat` are for a comparison"), "{}", error());
 }
 
 /// One record of a file in GDSII.

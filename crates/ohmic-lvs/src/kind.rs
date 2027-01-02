@@ -94,6 +94,16 @@ impl Kind {
         })
     }
 
+    /// What its pins are called.
+    pub(crate) const fn pins(self) -> &'static [&'static str] {
+        match self {
+            Self::Transistor => &["drain", "gate", "source", "bulk"],
+            Self::Diode => &["anode", "cathode"],
+            Self::Bipolar => &["collector", "base", "emitter", "substrate"],
+            _ => &[],
+        }
+    }
+
     /// The pins that a rule lets change places.
     pub(crate) const fn pair(self) -> Option<[usize; 2]> {
         match self {

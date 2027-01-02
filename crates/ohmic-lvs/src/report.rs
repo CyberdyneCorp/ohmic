@@ -135,6 +135,15 @@ pub struct WrongPin {
     pub nets: [String; 2],
 }
 
+/// A cell that was compared once for all its calls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepeatedCell {
+    /// Its name in the schematic.
+    pub name: String,
+    /// How often layout and schematic have it, with the calls inside of other cells.
+    pub calls: [usize; 2],
+}
+
 /// What a comparison has found.
 ///
 /// After [`Verdict::Mismatch`] the lists say where the circuits differ. The verdict is certain, and

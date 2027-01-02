@@ -22,6 +22,11 @@ Netlists for ngspice that load compiled models run unchanged if the kit has the 
 - This works in all commands, in the terminal interface, in Rust and Python, and with `.osdi` on the server and in the browser, which look only among the files that a netlist may read there.
 - `ohmic tui` reads the `.spiceinit` beside the netlist, and `$NAME` in the names of files, as `ohmic run` does. Python now replaces `$NAME`, too.
 - Python has `Circuit.notes`. Rust has `Loaded::notes`, `Messages::notes`, `NetlistFiles::folders_in`, `compiled_models` and `source_of`.
+- `ohmic lvs` compares a cell that both netlists call many times only once. A million transistors in 1000 calls of one block take 0.1 s and 36 MB instead of 9 s and 1600 MB. The verdict and the numbers are those of the
+  flat circuits, and if something differs, these are compared as before. `--flat` always does so. The output, the JSON (`compared_once`), C and Go name the cells. See
+  [the guide](docs/guide/lvs.md#cells-that-repeat). For programs in Rust: `ohmic_lvs::compare` does this, `compare_cells` also returns the cells, and `compare_flat` is the comparison as it was.
+- `.permute NAME PIN PIN...` in a file with rules for `ohmic lvs` names pins of a device or a black box that can be exchanged, by number or name. It is an error for a cell whose inside is compared. See [the guide](docs/guide/lvs.md#pins-that-can-be-exchanged).
+- `tools/bench_lvs.py` measures `ohmic lvs` for blocks that repeat.
 
 Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI_VERSION` is still 1.
 
@@ -31,6 +36,12 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - `.osdi` in a netlist was an error, and is none if the model has a source or is not used.
 - A source that lies in a folder above the compiled file, and not in one named `verilog-a`, is no longer taken for `osdi` in `.spiceinit`. The guide never promised it.
 - For programs in Rust: `Loaded` and `Messages` have the new field `notes`.
+- `swap=yes` is an error in the rules of `ohmic lvs` for cells, diodes and bipolar transistors. It had no effect there; use `.permute`.
+
+### Fixed
+
+- The value of three or more resistors in a ring that touches the rest of the circuit at one net depended in `ohmic lvs` on the order of their nets, so equal circuits could be a mismatch.
+- A subcircuit that calls itself twice is an error in `ohmic lvs` at once. Before, the program did not end.
 
 ### Validation
 

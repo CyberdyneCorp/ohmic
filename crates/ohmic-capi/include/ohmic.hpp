@@ -1090,6 +1090,8 @@ struct LayoutOptions {
     std::vector<std::string> rules{};
     std::string rules_text{};
     std::string dialect{};
+    /* Compare every device of the whole circuit, also in cells that both netlists repeat. */
+    bool flat = false;
     /* As in RunOptions. */
     std::function<void(double)> progress{};
     const Stop *stop = nullptr;
@@ -1126,6 +1128,7 @@ Found look(const LayoutOptions &options, Function function) {
     given.rule_count = rules.size();
     given.rules_text = c_text_or_null(options.rules_text);
     given.dialect = c_text_or_null(options.dialect);
+    given.flat = options.flat ? 1 : 0;
     given.progress = options.progress ? ohmic_hpp_progress : nullptr;
     given.user = &progress;
     given.stop = options.stop == nullptr ? nullptr : options.stop->handle();

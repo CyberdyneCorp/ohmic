@@ -196,7 +196,7 @@ fn structs_have_the_same_members() {
         let lines = body.lines().filter(|line| !line.trim_start().starts_with("///"));
         in_rust.insert(snake(name), members(&lines.collect::<String>(), ','));
     }
-    assert_eq!(in_rust.len(), 42);
+    assert_eq!(in_rust.len(), 43);
     assert_eq!(in_header, in_rust);
 }
 

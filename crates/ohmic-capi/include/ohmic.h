@@ -1139,6 +1139,9 @@ typedef struct ohmic_layout_options {
     ohmic_progress_fn progress;
     void *user;
     const ohmic_stop *stop;
+    /* 1 compares every device of the whole circuit, also in cells that both netlists repeat. The verdict is
+     * the same with 0, and comes sooner. */
+    int32_t flat;
 } ohmic_layout_options;
 
 /* A device of a layout. */
@@ -1237,6 +1240,12 @@ typedef struct ohmic_lonely_device {
     size_t pin_count;
 } ohmic_lonely_device;
 
+/* A cell that was compared once for all its calls, with their numbers in the layout and the schematic. */
+typedef struct ohmic_repeated_cell {
+    const char *name;
+    size_t calls[2];
+} ohmic_repeated_cell;
+
 /*
  * How a layout differs from its schematic. After a mismatch the lists have the most likely reasons: one
  * mistake can have several explanations.
@@ -1272,6 +1281,8 @@ typedef struct ohmic_comparison_data {
     size_t lonely_in_layout_count;
     const ohmic_lonely_device *const *lonely_in_schematic;
     size_t lonely_in_schematic_count;
+    const ohmic_repeated_cell *const *compared_once;
+    size_t compared_once_count;
 } ohmic_comparison_data;
 
 /*

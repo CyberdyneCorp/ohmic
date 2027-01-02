@@ -4,8 +4,8 @@ use std::path::Path;
 
 use ohmic_base::{Dialect, SourceId};
 use ohmic_lvs::{
-    ClassReport, DeviceName, Kind, Netlist, Parsed, Report, Rules, Side, Size, Verdict, WrongNet,
-    compare,
+    ClassReport, DeviceName, Kind, Netlist, Parsed, RepeatedCell, Report, Rules, Side, Size,
+    Verdict, WrongNet, compare_cells, compare_flat,
 };
 use ohmic_session::{Changes, LoadContext, SourceFile, decode};
 
@@ -26,6 +26,9 @@ pub struct Job {
     pub rules: Vec<Input>,
     /// The program that both netlists were written for.
     pub dialect: Option<Dialect>,
+    /// Whether to compare every device of the whole circuit, also in cells that both netlists
+    /// repeat. The verdict is the same, and takes longer.
+    pub flat: bool,
     /// Only for a layout.
     pub process: Process,
     /// The variables that names of files may have, as in [`LoadContext`].
@@ -37,6 +40,8 @@ pub struct Job {
 pub struct Compared {
     /// The differences.
     pub report: Report,
+    /// The cells that were compared once for all their calls.
+    pub once: Vec<RepeatedCell>,
     /// The circuit of the layout, unless a netlist was given.
     pub extracted: Option<Extracted>,
 }
@@ -68,7 +73,12 @@ pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
         Netlist { parsed: &layout, cell },
         Netlist { parsed: &schematic, cell: job.cells[1].as_deref() },
     ];
-    let report = compare(netlists, &rules).map_err(|refusal| match refusal {
+    let found = if job.flat {
+        compare_flat(netlists, &rules).map(|report| (report, Vec::new()))
+    } else {
+        compare_cells(netlists, &rules)
+    };
+    let (report, once) = found.map_err(|refusal| match refusal {
         ohmic_lvs::Refusal::Devices(message) => Refusal::Content(None, message),
         ohmic_lvs::Refusal::Netlist(side, found) => {
             let (subject, parsed) = match side {
@@ -85,7 +95,7 @@ pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
         watch.tell_all(subject, found.iter().chain(more), parsed.files());
     }
     watch.step(1.0)?;
-    Ok(Compared { report, extracted })
+    Ok(Compared { report, once, extracted })
 }
 
 /// Adds rules, which win over those before them.
@@ -127,7 +137,7 @@ pub const fn word(verdict: Verdict) -> &'static str {
 
 /// What `ohmic lvs` finds, with the files of the layout and the schematic.
 #[must_use]
-pub fn json(files: [&Path; 2], report: &Report) -> Json {
+pub fn json(files: [&Path; 2], Compared { report, once, .. }: &Compared) -> Json {
     let texts = |list: &[String]| Json::List(list.iter().map(|text| text[..].into()).collect());
     let pair = |[layout, schematic]: [Json; 2]| {
         Json::object([("layout", layout), ("schematic", schematic)])
@@ -186,6 +196,9 @@ pub fn json(files: [&Path; 2], report: &Report) -> Json {
             ("nets", pair(found.nets.each_ref().map(|net| net[..].into()))),
         ])
     });
+    let once = once
+        .iter()
+        .map(|cell| Json::object([("name", cell.name[..].into()), ("calls", counts(cell.calls))]));
     let files = files.map(|path| Json::optional(Some(path.display())));
     Json::object([
         ("files", pair(files)),
@@ -194,6 +207,7 @@ pub fn json(files: [&Path; 2], report: &Report) -> Json {
         ("nets", counts(report.nets)),
         ("named_nets", report.named.into()),
         ("devices", Json::List(report.classes.iter().map(class).collect())),
+        ("compared_once", Json::List(once.collect())),
         ("sizes", Json::List(sizes.collect())),
         ("pins", Json::List(pins.collect())),
         ("shorts", nets(&report.shorts)),

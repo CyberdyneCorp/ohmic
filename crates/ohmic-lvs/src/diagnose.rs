@@ -270,23 +270,35 @@ fn joined_nets(pairs: &Pairs<'_, '_>, report: &mut Report) -> Explained {
 /// layout.
 fn unlike_pins(pairs: &Pairs<'_, '_>, own: usize, other: usize) -> Vec<(usize, usize, usize)> {
     let [first, second] = [pairs.pins(0, own), pairs.pins(1, other)];
-    let traits = {
-        let circuit = pairs.graphs[0].circuit;
-        &circuit.classes[circuit.devices[own].class].traits
+    let circuit = pairs.graphs[0].circuit;
+    let class = &circuit.classes[circuit.devices[own].class];
+    let is_pair = |pin: usize, to: usize| {
+        pairs.partners[0][first[pin].0 as usize] == Some(second[to].0 as usize)
     };
-    let unlike = |order: &dyn Fn(usize) -> usize| -> Vec<(usize, usize, usize)> {
-        let pins = (0..first.len().min(second.len()))
-            .map(|pin| (first[pin].0 as usize, second[order(pin)].0 as usize, pin));
-        pins.filter(|&(net, partner, _)| pairs.partners[0][net] != Some(partner)).collect()
-    };
-    let straight = unlike(&|pin| pin);
-    let Some([a, b]) = traits.swapped() else { return straight };
-    let crossed = unlike(&|pin| match pin {
-        pin if pin == a => b,
-        pin if pin == b => a,
-        pin => pin,
-    });
-    if crossed.len() < straight.len() { crossed } else { straight }
+    // Which pin of the schematic belongs to each of the layout.
+    let mut order: Vec<usize> = (0..first.len().min(second.len())).collect();
+    for group in &class.groups {
+        exchange(group, &mut order, is_pair);
+    }
+    let pins = order.into_iter().enumerate();
+    pins.filter(|&(pin, to)| !is_pair(pin, to))
+        .map(|(pin, to)| (first[pin].0 as usize, second[to].0 as usize, pin))
+        .collect()
+}
+
+/// Puts the pins of a group that fit together, and leaves the others where they can stay.
+fn exchange(group: &[usize], order: &mut [usize], is_pair: impl Fn(usize, usize) -> bool) {
+    let mut left = group.to_vec();
+    let mut open = Vec::new();
+    for &pin in group {
+        match left.iter().position(|&to| is_pair(pin, to)) {
+            Some(at) => order[pin] = left.remove(at),
+            None => open.push(pin),
+        }
+    }
+    let moved = open.iter().filter(|pin| !left.contains(pin));
+    let free = left.iter().filter(|to| !open.contains(to));
+    moved.zip(free).for_each(|(&pin, &to)| order[pin] = to);
 }
 
 fn wrong_pins(pairs: &Pairs<'_, '_>, explained: &Explained, report: &mut Report) {
