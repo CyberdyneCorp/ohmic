@@ -326,6 +326,51 @@ fn a_layout_alone() {
     assert!(error().starts_with("rules and a dialect are for a comparison"), "{}", error());
 }
 
+/// One record of a file in GDSII.
+fn gds(kind: u16, data: &[u8]) -> Vec<u8> {
+    let length = u16::try_from(data.len() + 4).unwrap();
+    [&length.to_be_bytes(), &kind.to_be_bytes(), data].concat()
+}
+
+/// A rectangle in nanometres.
+fn rectangle(layer: i16, [left, bottom, right, top]: [i32; 4]) -> Vec<u8> {
+    let corners = [left, bottom, right, bottom, right, top, left, top, left, bottom];
+    let corners: Vec<u8> = corners.iter().flat_map(|value| value.to_be_bytes()).collect();
+    [
+        gds(0x0800, &[]),
+        gds(0x0D02, &layer.to_be_bytes()),
+        gds(0x0E02, &20_i16.to_be_bytes()),
+        gds(0x1003, &corners),
+        gds(0x1100, &[]),
+    ]
+    .concat()
+}
+
+#[test]
+fn messages_about_a_layout_have_their_place() {
+    let mut layout = std::fs::read(lvs("inverter.gds")).unwrap();
+    let end = gds(0x0700, &[]);
+    let end = layout.windows(end.len()).rposition(|bytes| bytes == end).unwrap();
+    // Polysilicon over diffusion without an implant makes no transistor.
+    let extra =
+        [rectangle(65, [20_000, 0, 21_000, 1_000]), rectangle(66, [20_400, -200, 20_600, 1_200])];
+    layout.splice(end..end, extra.concat());
+    let given =
+        OhmicInput { data: layout.as_ptr().cast(), data_size: layout.len(), ..zeroed!(OhmicInput) };
+    let path = c_text(&lvs("inverter.spice"));
+    let schematic = OhmicInput { path: path.as_ptr(), ..zeroed!(OhmicInput) };
+    let (status, comparison, said) = compare_inputs(&given, &schematic, Some(sky130()));
+    assert_eq!((status, comparison), (NETLIST, null_mut()));
+    let all = messages(said);
+    let at = all.iter().position(|text| text.contains("make no transistor")).unwrap();
+    assert!(all[at].starts_with("<layout>: "), "{}", all[at]);
+    assert_eq!((ohmic_messages_severity(said, at), ohmic_messages_about(said, at)), (2, 4));
+    let (mut x, mut y) = (0.0, 7.0);
+    assert_eq!(c!(ohmic_messages_position(said, at, &raw mut x, &raw mut y)), OK);
+    assert!((x - 20.4).abs() < 1e-9 && y.abs() < 1e-9, "{x} {y}");
+    ohmic_messages_free(said);
+}
+
 unsafe extern "C" fn count(done: f64, user: *mut c_void) -> i32 {
     // SAFETY: the test passes a list that lives longer than the call.
     unsafe { &mut *user.cast::<Vec<f64>>() }.push(done);
