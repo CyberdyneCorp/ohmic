@@ -403,11 +403,11 @@ fn mistakes_come_with_their_places() {
     ohmic_specification_free(specification);
 }
 
-/// Stops at the first number that is not 0.
+/// Stops after some hundred of the points below.
 unsafe extern "C" fn stop_early(done: f64, user: *mut c_void) -> i32 {
     // SAFETY: the test passes a number that lives longer than the call.
     unsafe { *user.cast::<f64>() = done };
-    i32::from(done > 0.0)
+    i32::from(done > 1e-4)
 }
 
 #[test]
@@ -415,7 +415,9 @@ fn a_stop_leaves_what_was_finished() {
     let many = LIMITS.replace(".samples 50", ".samples 1000000");
     let specification = open(&file("stop.spec", &many));
     let mut done = 0.0;
+    // Points are kept in groups, which grow with the threads. A stop in the first one leaves nothing.
     let options = OhmicVerifyOptions {
+        jobs: 1,
         progress: Some(stop_early),
         user: (&raw mut done).cast(),
         ..zeroed!(OhmicVerifyOptions)
