@@ -222,6 +222,12 @@ const FILES: Row[] = [
     ".hdl ${file}",
   ],
   [
+    "osdi pre_osdi",
+    ".osdi file.osdi ...",
+    "Reads the Verilog-A source file.va of a compiled model, beside it or in a folder verilog-a of the design kit, if the netlist uses the model. The compiled file is never loaded. In the simulator of the page the source must be one of the tabs.",
+    ".osdi ${file}",
+  ],
+  [
     "parasitics",
     ".parasitics file [instance=name] [corner=min|typ|max]",
     "Lays the resistors and capacitors of a layout, from a DSPF or SPEF file, on the nets of the netlist, or on those of one instance. corner chooses one of three values in SPEF. In the simulator of the page the file must be one of the tabs.",
