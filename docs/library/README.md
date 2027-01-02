@@ -35,6 +35,7 @@ Simulations are many times slower in a debug build. Use `cargo run --release` fo
 | [Characterize logic cells](../guide/characterization.md), read, write and compare Liberty files | `ohmic-liberty` |
 | Put the [HTTP server](../guide/server.md) into your program | `ohmic-server` |
 | Use Ohmic from a program in [C or C++](c.md) | `ohmic-capi`, which has no interface for Rust |
+| Use Ohmic from a program in [Go](go.md) | `ohmic-capi` as well, below the Go package in the folder `go` |
 | Write the JSON documents of the program, or compare a layout in its steps | `ohmic-report` |
 | Compile [Verilog-A](../guide/verilog-a.md) without a netlist | `ohmic-veriloga` |
 | Compile and run [digital Verilog](../guide/verilog.md) without a netlist | `ohmic-verilog` |
@@ -94,13 +95,14 @@ results of this version.
 5. [Your own device model](devices.md): equations of a new part, written in Rust
 6. [Python](python.md): a package with results as NumPy arrays
 7. [C and C++](c.md): a library with headers for C99 and C++20
-8. [Other languages](other-languages.md): the command line and the HTTP server
-9. [Your own web page](web-pages.md): the WebAssembly module
-10. [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates
+8. [Go](go.md): a package with slices, contexts and rows during a run
+9. [Other languages](other-languages.md): the command line and the HTTP server
+10. [Your own web page](web-pages.md): the WebAssembly module
+11. [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates
 
 ## What is missing
 
-- The [package for Python](python.md) and the [library for C and C++](c.md) have to be built from source. [Other languages](other-languages.md) start the program,
+- The [package for Python](python.md), the [library for C and C++](c.md) and the [package for Go](go.md) have to be built from source. [Other languages](other-languages.md) start the program,
   use the server, or call the functions of C.
 - There is no builder for circuits. A program that makes circuits writes netlist text, as with `format!`.
 - One simulation in the time domain runs on one thread, except for parts of `.pss` and `.hb`, and circuits in which at least 200 transistors of BSIM or HiSIM are

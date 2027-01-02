@@ -53,7 +53,7 @@ A panic is a mistake in Ohmic. `failure::guard` is around each function and make
 - Loading and running happen on a thread of their own with 8 MiB of stack, because netlists nest and the stack of the caller may be small. The caller waits. Meanwhile **its** thread
   calls the progress function and looks at the stop handle, 20 times each second. So a progress function needs no locks, and runs where the program expects it.
 - Rows take the same way: the simulation puts blocks into a channel for two of them, and the waiting thread of the caller passes them on. So the function for rows, too, runs in the thread that called, which bindings of other
-  languages need, such as those of Go. The simulation waits while the channel is full, so the memory has a limit. After a stop, blocks are taken from the channel and dropped, so that the simulation can reach its end.
+  languages need, such as those of [Go](../../docs/library/go.md). The simulation waits while the channel is full, so the memory has a limit. After a stop, blocks are taken from the channel and dropped, so that the simulation can reach its end.
 - A stop takes effect inside of a simulation. Reading, extracting and comparing layouts only look for it between their steps, because `ohmic-extract` and `ohmic-lvs` cannot be cancelled.
 
 ## Versions

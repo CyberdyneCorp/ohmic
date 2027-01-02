@@ -90,6 +90,9 @@ run computes them, and compares layouts with schematics. A program
 gets numbers in place of pointers to objects, so that a wrong or freed one is an error and not a crash. It is no replacement for the shared library of ngspice, whose functions have other
 names. It has been tried on Linux with GCC, and the shared library on macOS by the automatic tests: not on Windows, and not with miri or valgrind.
 
+**Go.** The [package](library/go.md) in the folder `go` is a module of its own on top of `ohmic-capi`, with cgo and without other dependencies. Signals are copies, so that no slice can point to memory that was freed. What the user forgets to close, the runtime
+closes. The library runs functions for progress and rows in the thread that called it; the package hands their news to the goroutine of the user, so that a panic there never crosses a frame of Rust. The static library is the default.
+
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
 without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
 it, and sessions list it with the outcome of the analysis. Every front end shows it once per run. A new kind of warning
@@ -427,7 +430,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 [Which part matters most, and what if one fails](guide/what-if.md), is done: `ohmic rank` changes each part within its tolerance and sorts the parts by their effect on every measurement, and `ohmic faults` opens and shorts one part
 after the other. Open: two faults at once, shorts between parts that are not connected, failure rates, tolerances that go together, and a page in the browser.
 
-Next is a package for Go on top of the [interface for C](library/c.md), which now checks specifications, searches for values, ranks parts, tries faults, compares layouts and passes rows on during a run.
+The [package for Go](library/go.md) on top of the [interface for C](library/c.md) is done, with specifications, the comparison of layouts, and rows during a run. Open: compiled libraries to download, the tags `go/v0.x.y` that give it versions, value change dumps, rows of a sweep while they are computed, and a test on Windows.
 
 Later, without an order: noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.
@@ -593,6 +596,7 @@ not edit the same files.
 | Mixed-signal, scripts, Verilog-A, Verilog | `event`, `control`, `veriloga`, `verilog` | M3 to M8 |
 | Steady states | `rf` | M4 to M7 |
 | Python package | `python` | M4 |
+| Go package | `go` | after 0.5.0 |
 
 ## Testing
 

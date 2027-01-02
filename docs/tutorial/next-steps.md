@@ -38,7 +38,7 @@ Two short courses take one design each from its beginning to its end:
 The guide has a chapter with all statements for each: [schematics](../guide/schematics.md), [specifications](../guide/specifications.md), [the optimiser](../guide/optimization.md),
 [losses](../guide/losses.md), [IBIS files](../guide/ibis.md), [open PDKs](../guide/pdk.md), [layouts](../guide/layout.md) and [logic cells](../guide/characterization.md).
 
-For a simulation inside your own program there are [Python](python.md), [C and C++](../library/c.md) and [Rust](../library/README.md).
+For a simulation inside your own program there are [Python](python.md), [C and C++](../library/c.md), [Go](../library/go.md) and [Rust](../library/README.md).
 
 ## How to go on
 

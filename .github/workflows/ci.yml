@@ -28,3 +28,26 @@ jobs:
         with:
           python-version: "3.11"
       - run: just python-ci
+  go:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        # The oldest version that go.mod allows, and the newest.
+        go: ["1.24.0", "stable"]
+    env:
+      # The version above, and not one that Go downloads.
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - if: matrix.os == 'macos-latest'
+        run: command -v pkg-config || brew install pkgconf
+      - run: just go-ci
+      - if: matrix.os == 'ubuntu-latest'
+        run: just go-asan

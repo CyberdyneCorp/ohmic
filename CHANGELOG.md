@@ -10,6 +10,8 @@ the crates. All crates have the same version.
 - The [interface for C and C++](docs/library/c.md) checks specifications (`verify`), searches for values (`optimize`), and has `rank` and `faults`. The results are structs, with the document of `--json` beside them.
 - `ohmic_compare` compares a layout in GDSII or OASIS, or a netlist, with its schematic, from files or from memory, as `ohmic lvs` does. `ohmic_extract` gives the circuit of a layout.
 - `ohmic_circuit_run_rows` passes rows on to a function of the program while they are computed. The function can stop the run, which keeps the rows so far. The rows can also go straight to a raw file, without staying in memory.
+- A [package for Go](docs/library/go.md): netlists, sweeps, rows during a run as an iterator, live simulations, specifications and the comparison of layouts, with a `context.Context` that stops them. It is built from source, on top of the interface for C.
+- `pkg-config` knows the static library as `ohmic-static`.
 - The crate `ohmic-report` has what the command line and the interface for C share.
 
 Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI_VERSION` is still 1.
