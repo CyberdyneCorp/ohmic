@@ -259,9 +259,9 @@ impl<'a> Translator<'a> {
             Some(slot) => Ok(slot),
             None => self.silent_pin(sheet, cell, pin, place),
         });
-        let slots = slots.collect::<Checked<Vec<Slot>>>()?;
+        let mut slots = slots.collect::<Checked<Vec<Slot>>>()?;
         if let Some(module) = cell.module.filter(|_| !cell.is_closed && !cell.is_left_out) {
-            self.join_ports(sheet, module, &slots);
+            self.join_ports(sheet, module, &mut slots);
             if self.wires.contains(&module) {
                 return Ok(None);
             }
@@ -342,7 +342,7 @@ impl<'a> Translator<'a> {
         }
         let own = label(name);
         if let Some(supply) = self.rules.supply(&own) {
-            return sheet.supply(supply, place).map(Slot::At);
+            return sheet.supply(supply, place, self.rules).map(Slot::At);
         }
         if is_supply(name) {
             let message =
@@ -362,8 +362,9 @@ impl<'a> Translator<'a> {
         self.open.entry(key).or_insert((0, place)).0 += 1;
     }
 
-    /// Joins the nets at ports that are one net inside.
-    fn join_ports(&self, sheet: &mut Sheet<'_>, module: usize, slots: &[Slot]) {
+    /// Joins the nets at ports that are one net inside. An open one of these ports is at the net of the
+    /// others, as the inside knows only one of their names.
+    fn join_ports(&self, sheet: &mut Sheet<'_>, module: usize, slots: &mut [Slot]) {
         for group in self.joined.get(&module).into_iter().flatten() {
             let global = group.global.as_deref().map(|name| sheet.global(name));
             let ports = group.ports.iter().filter_map(|&port| match slots.get(port) {
@@ -372,6 +373,12 @@ impl<'a> Translator<'a> {
             });
             let nodes: Vec<usize> = global.into_iter().chain(ports).collect();
             nodes.windows(2).for_each(|pair| sheet.join(pair[0], pair[1]));
+            let Some(&node) = nodes.first() else { continue };
+            for &port in &group.ports {
+                if let Some(slot) = slots.get_mut(port) {
+                    *slot = Slot::At(node);
+                }
+            }
         }
     }
 }
@@ -466,25 +473,34 @@ impl<'a> Sheet<'a> {
     }
 
     /// The net of a supply: the port of this name, or else the net of the whole circuit.
-    fn supply(&mut self, name: &str, place: Span) -> Checked<usize> {
+    fn supply(&mut self, name: &str, place: Span, rules: &Rules) -> Checked<usize> {
         if let Some(port) = self.port_named(name) {
             return Ok(self.port_nets[port]);
         }
         if !self.globals.contains_key(name) {
-            let is_same = |net: &&ohmic_verilog::wiring::Net| {
-                net.bit.is_none() && label(&net.name) == label(name)
-            };
-            if let Some(net) = self.wiring.nets.iter().find(is_same) {
+            let mut nets = self.wiring.nets.iter();
+            let same = nets.position(|net| net.bit.is_none() && label(&net.name) == label(name));
+            if let Some(at) = same.filter(|&at| !self.has_level_of(at, name, rules)) {
                 let message = format!(
                     "`{}` is a wire of this module and no port, so the supply `{name}` of the \
                      rules could be another net",
-                    net.name
+                    self.wiring.nets[at].name
                 );
                 let help = "connect the pin in the Verilog, or make the wire a port";
                 return Err(Diagnostic::error(code::OPEN_SUPPLY, message, place).with_help(help));
             }
         }
         Ok(self.global(name))
+    }
+
+    /// Whether `supply0`, `supply1` or `assign` gives a wire the level of this supply.
+    fn has_level_of(&self, net: usize, name: &str, rules: &Rules) -> bool {
+        self.wiring.joints.iter().any(|joint| match joint.ends {
+            [End::Net(at), End::Level(level)] => {
+                at as usize == net && rules.level(level) == Some(name)
+            }
+            _ => false,
+        })
     }
 
     /// The net of an end. Nothing means that it is open.
@@ -500,7 +516,7 @@ impl<'a> Sheet<'a> {
             let help = format!("write a rule such as `.supply vdd constant={bit}`");
             return Err(Diagnostic::error(code::NO_LEVEL, message, place).with_help(help));
         };
-        let node = self.supply(name, place)?;
+        let node = self.supply(name, place, rules)?;
         self.levels[usize::from(level)].get_or_insert((node, place));
         Ok(Some(node))
     }

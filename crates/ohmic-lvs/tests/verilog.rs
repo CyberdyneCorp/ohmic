@@ -217,6 +217,17 @@ fn constants_are_supplies() {
     is_same(layout, &verilog, SUPPLIES);
     differs(layout, &verilog.replace("1'b1", "1'b0"), SUPPLIES);
     is_same(layout, &verilog.replace("wire one; assign one = 1'b1;", "supply1 one;"), SUPPLIES);
+    // A wire with the name of the supply is that one if Verilog gives it the level.
+    for wires in ["supply1 vdd; supply0 vss;", "wire vdd, vss; assign vdd = 1'b1, vss = 1'b0;"] {
+        let chain = format!(
+            "module top(a,y); input a; output y; wire n; {wires}
+            inv x1(a,n,vdd,vss); inv x2(.A(n),.Y(y)); endmodule"
+        );
+        is_same(CHAIN, &chain, SUPPLIES);
+        differs(CHAIN, &chain.replace("a,n,vdd,vss", "a,n,vss,vdd"), SUPPLIES);
+    }
+    let other = "module top(a,y); input a; output y; supply0 vdd; inv x(.A(a),.Y(y)); endmodule";
+    assert!(refused(other, SUPPLIES).contains("is a wire of this module"));
     let only_pins = ".supply vdd vdd\n.supply vss vss";
     assert!(refused(&verilog, only_pins).starts_with("error[E1612]"));
     assert!(refused(&verilog.replace("1'b0", "1'bx"), SUPPLIES).contains("level `x`"));
@@ -258,6 +269,23 @@ fn two_ports_at_one_net_are_never_lost() {
     let used = verilog.replace("inv x(a", "inv x2(z,a,vdd,vss); inv x(a");
     let two = ".subckt top a y b z vdd vss\nX2 b a vdd vss inv\nX1 a y vdd vss inv\n.ends";
     differs(two, &used, "");
+}
+
+/// Inside, a net at two ports has the name of one of them, which an instance can leave open.
+#[test]
+fn a_net_at_two_ports_reaches_out_through_each() {
+    let verilog = |pins: &str| {
+        format!(
+            "module twin(i,p,q); input i; output p,q; assign q = p; inv x(.A(i),.Y(p)); endmodule
+            module top(a,y); input a; output y; wire n;
+            twin x1(.i(a),{pins}); inv x2(.A(n),.Y(y)); endmodule"
+        )
+    };
+    let open = ".subckt top a y vdd vss\nX1 a m vdd vss inv\nX2 n y vdd vss inv\n.ends";
+    for pins in [".p(),.q(n)", ".q(n)", ".p(n),.q()", ".p(n),.q(n)"] {
+        is_same(CHAIN, &verilog(pins), SUPPLIES);
+        differs(open, &verilog(pins), SUPPLIES);
+    }
 }
 
 #[test]
