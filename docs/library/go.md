@@ -587,7 +587,7 @@ examples/lvs/inverter_open.spice: mismatch
 ```
 
 A mismatch is no error. Read `Warnings` also after a match: a warning can hide a mistake, and `ohmic lvs --strict` refuses a comparison that has any. `Input.Data` takes a layout from memory, and `ohmic.Extract` gives the
-circuit of a layout alone. `ComparedOnce` names the [cells that were compared once](../guide/lvs.md#cells-that-repeat) for all their calls, and `Flat` compares every device. The end of the context takes effect only between the steps: reading, finding the devices, comparing.
+circuit of a layout alone. `ComparedOnce` names the [cells that were compared once](../guide/lvs.md#cells-that-repeat) for all their calls, and `Flat` compares every device. `Libraries` has the files with the cells of a schematic, which can also be [in Verilog](../guide/lvs.md#schematics-in-verilog), and `NotChecked` names [what the verdict does not cover](../guide/lvs.md#what-was-not-checked). The end of the context takes effect only between the steps: reading, finding the devices, comparing.
 
 ## Errors
 

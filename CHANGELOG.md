@@ -26,6 +26,11 @@ Netlists for ngspice that load compiled models run unchanged if the kit has the 
   flat circuits, and if something differs, these are compared as before. `--flat` always does so. The output, the JSON (`compared_once`), C and Go name the cells. See
   [the guide](docs/guide/lvs.md#cells-that-repeat). For programs in Rust: `ohmic_lvs::compare` does this, `compare_cells` also returns the cells, and `compare_flat` is the comparison as it was.
 - `.permute NAME PIN PIN...` in a file with rules for `ohmic lvs` names pins of a device or a black box that can be exchanged, by number or name. It is an error for a cell whose inside is compared. See [the guide](docs/guide/lvs.md#pins-that-can-be-exchanged).
+- `ohmic lvs` reads the netlist in Verilog that place and route writes as the schematic, without a conversion: modules, buses, `assign` between nets and instances. Behaviour is an error with its line. `--library` gives
+  the cells in SPICE, CDL or Verilog, and can be repeated, also for a schematic in SPICE. `.supply` in a file with rules connects supply pins and constants that the Verilog does not have. A supply pin that would stay open is an
+  error. See [the guide](docs/guide/lvs.md#schematics-in-verilog). C has `libraries` and `library_count`, C++ `libraries`, and Go `Libraries`.
+- `ohmic lvs` names in the line with the verdict what a match does not cover: the inside of black boxes, devices that a rule leaves out, and orders of pins that were guessed. JSON and C have `not_checked`, and Go `NotChecked`.
+- For programs in Rust: `ohmic_lvs::read_verilog`, `ohmic_verilog::wiring`, `Parsed::read_with_libraries`, and `further` of an `Extraction`, which are the labels of a net beside its name.
 - `tools/bench_lvs.py` measures `ohmic lvs` for blocks that repeat.
 
 Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI_VERSION` is still 1.
@@ -36,12 +41,16 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - `.osdi` in a netlist was an error, and is none if the model has a source or is not used.
 - A source that lies in a folder above the compiled file, and not in one named `verilog-a`, is no longer taken for `osdi` in `.spiceinit`. The guide never promised it.
 - For programs in Rust: `Loaded` and `Messages` have the new field `notes`.
+- For programs in Rust: `ohmic_lvs::Netlist` is made by `Netlist::new`, as more fields can come, and `Report` has the new field `not_checked`.
 - `swap=yes` is an error in the rules of `ohmic lvs` for cells, diodes and bipolar transistors. It had no effect there; use `.permute`.
 
 ### Fixed
 
 - The value of three or more resistors in a ring that touches the rest of the circuit at one net depended in `ohmic lvs` on the order of their nets, so equal circuits could be a mismatch.
 - A subcircuit that calls itself twice is an error in `ohmic lvs` at once. Before, the program did not end.
+
+- A black box whose pins are `d[0]` in one netlist and `d<0>` in the other was refused by `ohmic lvs`.
+- Two pins of a cell at one net in only one of the netlists are listed as a short or an open.
 
 ### Validation
 

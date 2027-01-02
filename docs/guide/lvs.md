@@ -48,13 +48,14 @@ The table shows how many devices each side has, and how many are left once those
 | `-p`, `--process NAME` | The process of a layout: `sky130`, `gf180mcu`, `sg13g2`, or a [file that describes one](#other-processes) |
 | `--option NAME=VALUE` | What the layers do not tell about a process, see [below](#layouts). Can be repeated |
 | `--join NET` | A net of a layout whose pieces will be connected outside the cell. Can be repeated |
+| `-l`, `--library FILE` | The cells that the schematic uses, in SPICE or CDL. Can be repeated. For a [schematic in Verilog](#schematics-in-verilog) it can also be in Verilog |
 | `-r`, `--rules FILE` | What devices are and how to compare them, see [below](#rules). Can be repeated |
 | `--limit N` | How many differences of each sort to show, 20 by default |
 | `--flat` | Compare every device of the whole circuit, also in [cells that repeat](#cells-that-repeat) |
 | `--json` | The result in JSON, with all differences |
 | `-d`, `--dialect PROGRAM` | The program that both netlists were written for |
 
-The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not, and 2 if a file cannot be read or a layout has devices that are not supported. The schematic can also be one of [KiCad](schematics.md#kicad).
+The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not, and 2 if a file cannot be read or a layout has devices that are not supported. The schematic can also be [in Verilog](#schematics-in-verilog), as place and route writes it, or one of [KiCad](schematics.md#kicad).
 
 ## What is compared
 
@@ -79,6 +80,96 @@ The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not
 | `cell` | All, but none that a layout decides, such as `nf` |
 
 An empty subcircuit is a device of the kind `cell`: its pins count, and the output says that nothing else was compared.
+
+### What was not checked
+
+A match can be true and still not cover everything. What it does not cover is in the verdict, in a list above it, and in `not_checked` of the JSON:
+
+```text
+MATCH: 1 device, 3 nets and 3 pins. Not checked: the inside of `ram`
+```
+
+| Entry | Meaning | With `--strict` |
+| --- | --- | --- |
+| ``the inside of `ram` `` | A black box: only its pins were compared | Allowed, as a rule or an empty definition says so |
+| `` `fill_1`, left out by a rule `` | The devices do not count, whatever they are connected to | Allowed, as a rule says so |
+| `the names of the pins` | No pin has the same name on both sides, as for two circuits without pins | Allowed |
+| ``the order of the bits of `d` of `ram` `` and ``the order of the pins of `ram` `` | [Guessed](#libraries), as no file has it | Refused |
+
+`--strict` refuses what Ohmic had to assume by itself, as each such entry comes with a warning, and allows what the files and rules say. So read the verdict line even then. Sizes that were not compared are in the last column of the table.
+
+## Schematics in Verilog
+
+The netlist that place and route writes, as OpenROAD and OpenLane do, can be the schematic without a conversion. `--library` gives its cells:
+
+```sh
+ohmic lvs examples/lvs/inverter.gds examples/lvs/inverter.v --process sky130 \
+  --library examples/lvs/cells.spice --rules examples/lvs/supplies.rules
+```
+
+```text
+Layout:    `inverter` of examples/lvs/inverter.gds
+Schematic: `inverter` of examples/lvs/inverter.v
+
+  Device                       Layout  Schematic  Compared  Not compared
+  sky130_fd_pr__nfet_01v8      1       1          l w       -
+  sky130_fd_pr__pfet_01v8_hvt  2 -> 1  1          l w       -
+  nets                         4       4
+
+MATCH: 2 devices, 4 nets and 4 pins
+```
+
+A file with the ending `.v`, `.vg`, `.vh`, `.sv` or `.verilog`, or with lines that begin with `module` and `endmodule`, is Verilog. Every module becomes a subcircuit, and everything else in this guide holds as for SPICE.
+
+**What is read:** modules with both styles of ports, wires and vectors, slices, concatenations and repetitions, constants, `supply0` and `supply1`, `assign` between nets, instances with pins by name or by order, open pins, `\\escaped ` names,
+comments, attributes, and parameters of instances. **Everything else is an error with its line**: `always`, `initial`, operators, gates, functions, tables and delays are behaviour and no connections.
+
+### Supplies
+
+Such a netlist often has no supplies. A rule says which net the pins of the cells are at, and which net a constant is:
+
+```spice
+.supply VDD VPWR VPB constant=1
+.supply VSS VGND VNB constant=0
+```
+
+- **The first name is the net**, and the others are pins of cells, where `*` and `?` stand for any text. A module that has a port of this name uses it. Otherwise it is one net of the whole circuit, as with `.global`, and counts like a pin.
+- **The rule only fills gaps.** A pin that the Verilog connects stays as it is. One of a rule that the Verilog leaves open, as with `.VPWR()`, is an error.
+- **A supply pin that is neither in the Verilog nor in a rule is an error** (`E1611`) and no open pin. These are pins that a library uses as the bulk of a transistor or has as a supply, or with names such as `VDD`, `VGND` or `VNW`.
+- **A constant `1'b0` or `1'b1` without a rule** is an error, too (`E1612`). So are `supply0` and `supply1`.
+
+### Libraries
+
+| Case | What happens |
+| --- | --- |
+| A cell is in no file | An error. `.device NAME kind=cell` makes it a black box, and `.leave_out` ignores it |
+| The cell does not have the pin | An error |
+| Nothing says what a pin is at | A warning (`W1601`), and the pin is open. `.y()` says that this is meant, and gives no warning |
+| Two modules or two cells of one name | An error, also if the names differ only in capital letters, which SPICE ignores |
+| Two nets of a module differ only in capital letters | They stay two nets |
+| A black box in Verilog has pins by name | They are compared by name. A module without a content in a file for `--library` gives their order and the order of their bits |
+| A black box has pins by order, or a vector at a pin whose bits nobody declares | Its first bit is taken as the highest. A warning (`W1602`) says so, and `not_checked` names it |
+| `.option scale` in a library | It has no effect, as in an included file. Use `.scale schematic=1u` if lengths are in micrometres and the process does not expect that |
+| Elements outside of the subcircuits of a library | They are not read, with a warning |
+
+`d[3]` of Verilog is the pin `d[3]` or `d<3>` of the layout or the library, also for black boxes.
+
+**Two ports at one net**, by `assign` or in a cell, are one net in the layout, with one name. They match if the layout has a text for either of them, and are a short if the layout has two nets. If the schematic has two nets and the layout one, that is a
+short as well.
+
+### Netlists of OpenROAD
+
+- **Write all cells.** The usual `6_final.v` has no decoupling, antenna or fill cells, whose transistors and diodes are in the layout, so the verdict is a mismatch. `write_verilog` without `-remove_cells` writes them.
+- **With supplies:** `write_verilog -include_pwr_gnd` connects them by name. Then `.supply` is only needed for wells without a pin in the netlist.
+- **Fill and taps** have no devices. `.leave_out *fill* *tap*` leaves them out, and the verdict names them.
+
+### Limits of Verilog
+
+- A design in several files: the first is the schematic, and the others are given with `--library`. `` `include `` is an error.
+- A cell of a library in SPICE cannot use a module of the Verilog.
+- SystemVerilog beyond what Verilog-2005 has, such as interfaces, is an error. So are one signal in two ports, as in `(.a(n), .b(n))`, and `defparam`.
+- Parameters of an instance go to a cell in SPICE, with a warning if it has none of this name. For a module they are an error.
+- The layout cannot be in Verilog.
 
 ## Cells that repeat
 
@@ -290,6 +381,7 @@ Another subcircuit without a definition is an error until a file with rules says
 | `.tolerance [NAME...] SIZE=SHARE` | How far a size may be off |
 | `.equal LAYOUT SCHEMATIC` | A device has another name in the layout |
 | `.leave_out NAME...` | Devices that do not count, such as fill cells. `layout=NAME` and `schematic=NAME` leave them out on one side only. The output tells how many |
+| `.supply NET PIN... constant=0` | The net at pins that a [schematic in Verilog](#supplies) does not mention, and the net of its constant 0 or 1. Without `constant=` only the pins |
 | `.scale layout=FACTOR` | What to multiply lengths by, in place of the `.option scale` of the netlist. `schematic=` does it for the other side |
 
 In names `*` stands for any text and `?` for one letter. A later statement wins over an earlier one, but all groups of `.permute` count.

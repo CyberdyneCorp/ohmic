@@ -15,6 +15,18 @@ The answer "they match" lets a chip be made, so everything here serves one rule:
 6. **Explain** (`compare.rs`, `diagnose.rs`). If the answer is no, the search runs again without names and sizes. If it succeeds, only pins or sizes differ, and the report is exact. Otherwise
    `diagnose.rs` looks for the place. Its result is a guess, and never changes the answer.
 
+## Schematics in Verilog
+
+`verilog.rs` turns the modules into subcircuits of the same syntax tree that SPICE has, before step 1. So the comparison has one path, and a random netlist in both languages must give the same report.
+
+- **The parser is that of `ohmic-verilog`,** which knows the places of errors. Its compiler is not used: it flattens, and it accepts behaviour. `wiring.rs` in that crate reads the syntax tree instead. It knows nets, constants, `assign`
+  and instances, and makes an error of every other kind of item, so a new kind of statement in the parser cannot pass in silence.
+- **Names.** SPICE ignores capital letters, and Verilog does not. Two nets of a module that differ only there get different names. Two modules, cells or pins that do are an error.
+- **What SPICE cannot say is in an `Origin`:** ports that are one net inside, the order of pins that nobody declares, and labels. A subcircuit cannot have two ports at one net, so `read.rs` joins them in the flat circuit, and
+  `compare.rs` says that they are a short or an open if only one side joins them.
+- **Supplies** are never guessed. A rule names them, and a pin that looks like a supply and has no net is an error. A global net must not meet an inner net of the same name in a library, which is an error as well.
+- **What is guessed is a warning and an entry of `not_checked`.** The list is made in one place, `with_gaps` in `lib.rs`, from the report and the origin.
+
 ## Cells compared once
 
 `hierarchy.rs` tries this first if `saving.rs` expects it to save enough. It returns a report only if it has a proof that the flat circuits match, and nothing in all other cases, for which the steps above decide.
@@ -54,6 +66,7 @@ Pins that a rule names as exchangeable are groups of the class (`pins.rs`). All 
 
 - `src/random_tests.rs` makes random circuits with cells in cells, draws them in another way, puts a mistake in, and compares the report by cells with the flat one and the verdict with that of a program that never sees the
   netlists. `OHMIC_LVS_CASES` and `OHMIC_LVS_FIRST` choose how many circuits and which. `src/cell_tests.rs` has the cases that random circuits seldom reach.
+- `tests/verilog_random.rs` writes random hierarchies in Verilog and in SPICE, some with a mistake, and wants equal reports. It also cuts and changes files, which must end without a panic. `LVS_CASES` chooses how many.
 - `tests/permute.rs` compares 1500 circuits with exchangeable pins with trying every way.
 - `tests/random.rs` compares the verdict on 1500 random circuits with that of a program that tries every way to exchange the nets, and has circuits that look alike from every net.
 - `tools/compare_lvs.py` compares the verdict with that of Netgen on random circuits with and without mistakes. See [the guide](../../docs/guide/lvs.md#how-it-was-checked) for the results.

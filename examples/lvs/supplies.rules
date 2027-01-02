@@ -1,0 +1,3 @@
+* The supplies that inverter.v does not have
+.supply VDD VPWR constant=1
+.supply VSS VGND constant=0

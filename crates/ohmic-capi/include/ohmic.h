@@ -1295,7 +1295,8 @@ typedef struct ohmic_comparison_data {
 
 /*
  * Compares a layout with its schematic, as "ohmic lvs" does. layout is a layout, or a netlist that a program
- * extracted from one, and schematic a netlist in SPICE or Verilog, or a schematic of KiCad. options may be null for netlists.
+ * extracted from one, and schematic a netlist in SPICE or Verilog, or a schematic of KiCad.
+ * options may be null for netlists.
  *
  * A mismatch is no error: the answer is OHMIC_OK, and verdict tells. If nothing could be compared, the
  * answer is OHMIC_NETLIST, and messages says why.

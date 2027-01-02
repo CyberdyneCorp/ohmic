@@ -426,6 +426,29 @@ func TestLayoutsLikeTheProgram(t *testing.T) {
 	}
 }
 
+func TestSchematicsInVerilog(t *testing.T) {
+	layout, schematic := repository(t, "examples/lvs/inverter.gds"), repository(t, "examples/lvs/inverter.v")
+	library, rules := repository(t, "examples/lvs/cells.spice"), repository(t, "examples/lvs/supplies.rules")
+	options := &LayoutOptions{Process: "sky130", Libraries: []string{library}, Rules: []string{rules}}
+	found := must[*Comparison](t)(Compare(t.Context(), Input{Path: layout}, Input{Path: schematic}, options))
+	if found.Verdict != Matches || len(found.Warnings) != 0 || len(found.NotChecked) != 0 {
+		t.Errorf("found %+v", found)
+	}
+	asProgram(t, found.JSON, "lvs", "--json", "-p", "sky130", "-l", library, "-r", rules, layout, schematic)
+
+	boxes := Input{Path: "boxes", Data: []byte("Boxes\n.subckt top a b\nX1 a b box\n.ends\n")}
+	options = &LayoutOptions{RulesText: ".device box kind=cell\n"}
+	found = must[*Comparison](t)(Compare(t.Context(), boxes, boxes, options))
+	if !slices.Equal(found.NotChecked, []string{"the inside of `box`"}) {
+		t.Errorf("found %+v", found.NotChecked)
+	}
+	sameComparison(t, found)
+	_, err := Extract(t.Context(), Input{Path: layout}, &LayoutOptions{Process: "sky130", Libraries: []string{library}})
+	if err == nil || !strings.Contains(err.Error(), "libraries") {
+		t.Errorf("found %v", err)
+	}
+}
+
 func TestAllSortsOfDifferences(t *testing.T) {
 	const cell = "A cell\n.subckt top a b c d\n"
 	seen := object{}
