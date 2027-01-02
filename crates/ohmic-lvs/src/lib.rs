@@ -150,20 +150,17 @@ pub fn compare_flat(netlists: [Netlist<'_>; 2], rules: &Rules) -> Result<Report,
 
 /// Adds what the verdict does not cover.
 fn with_gaps(mut report: Report, netlists: [Netlist<'_>; 2]) -> Report {
-    let mut gaps = Vec::new();
-    for class in &report.classes {
-        if class.kind == Kind::Cell && class.drawn != [0, 0] {
-            gaps.push(format!("the inside of `{}`", class.name));
-        }
-        if class.left_out != [0, 0] {
-            gaps.push(format!("`{}`, which a rule leaves out", class.name));
-        }
-    }
+    // What is least expected comes first, as a line with the verdict has no room for all.
     let origins = netlists.iter().filter_map(|netlist| netlist.origin);
-    gaps.extend(origins.flat_map(|origin| origin.guesses.iter().cloned()));
+    let mut gaps: Vec<String> = origins.flat_map(|origin| origin.guesses.iter().cloned()).collect();
     if report.named == 0 {
         gaps.push("the names of the pins".to_owned());
     }
+    let is_box = |class: &&ClassReport| class.kind == Kind::Cell && class.drawn != [0, 0];
+    let boxes = report.classes.iter().filter(is_box);
+    gaps.extend(boxes.map(|class| format!("the inside of `{}`", class.name)));
+    let left_out = report.classes.iter().filter(|class| class.left_out != [0, 0]);
+    gaps.extend(left_out.map(|class| format!("`{}`, left out by a rule", class.name)));
     report.not_checked = gaps;
     report
 }

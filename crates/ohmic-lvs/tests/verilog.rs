@@ -481,10 +481,7 @@ fn cells_that_rules_leave_out_need_no_definition() {
     let given = format!("{SUPPLIES}.leave_out fill tap");
     let report = compared(".subckt top a y vdd vss\nX1 a y vdd vss inv\n.ends", verilog, &given);
     assert_eq!(report.verdict, Verdict::Match);
-    assert_eq!(
-        report.not_checked,
-        ["`fill`, which a rule leaves out", "`tap`, which a rule leaves out"]
-    );
+    assert_eq!(report.not_checked, ["`fill`, left out by a rule", "`tap`, left out by a rule"]);
     assert!(report.warnings[1].is_empty(), "{:?}", report.warnings);
 }
 

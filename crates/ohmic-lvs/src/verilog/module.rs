@@ -245,7 +245,8 @@ impl<'a> Translator<'a> {
                     let message = format!("`{}` has {needs} ports, but {has} are here", cell.name);
                     return fail(code::WRONG_PORTS, message, place);
                 }
-                if !cell.is_ordered && !cell.is_left_out {
+                let is_told = cell.is_ordered || cell.port_count() < 2 || list.is_empty();
+                if !is_told && !cell.is_left_out {
                     self.guess(cell, None, place);
                 }
                 for (at, ends) in list.iter().enumerate() {
