@@ -78,7 +78,7 @@ Each statement starts with a dot, as in a [specification](specifications.md). Li
 | `.supply PIN=VOLTS ... [wells PIN=VOLTS ...]` | The supplies: one high and one low, and the wells if they have pins |
 | `.table slopes=... loads=... [constraints=...]` | The points of the tables, with rising values. `constraints` are the slopes for setup, hold and pulse widths; without it these are the first, the middle and the last slope |
 | `.thresholds [delay=50%] [slew=20%,80%] [derate=1]` | Where delays and slopes are measured. The values shown are the defaults |
-| `.waveform time=... level=...` | The shape of the input edges, instead of a straight ramp: times as multiples of the slope, and levels from 0 to 1 |
+| `.waveform time=... level=...` | The shape of the input edges, instead of a straight ramp: times as multiples of the slope, and levels from 0 to 1. Both edges must take `derate` from one threshold of `slew` to the other |
 | `.criteria degrade=10%` | How much longer a flip-flop may take before its setup or hold time counts as violated |
 | `.energy load=rise` | Which edge has the [energy of the load](#energy): `rise`, or half of it on each with `both` |
 | `.cell NAME [area=] [footprint=NAME] [loads=] out PIN="FUNCTION" ... [ff ...] [latch ...]` | A cell. `loads` replaces those of `.table`. Cells with the same `footprint` can take each other's place in a layout program |
